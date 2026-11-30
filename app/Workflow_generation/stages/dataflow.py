@@ -10,11 +10,14 @@ The resolver decided *which* nodes run and in what order; this stage decides
    secrets and not on the static denylist (authored text, credentials,
    addresses, numeric knobs and *field names* rather than field values).
 3. **Typed pairing** — two deterministic tiers: *path selectors*
-   (``rowsFrom``, ``approvalFields``) take the primary output path of the
-   nearest producer (the convention the reference exports use), while every
-   other input must clear ``_MIN_SCORE`` on ``concept_match`` between its own
-   label/key and a *declared* output path.  Below that the pairing is dropped:
-   no candidate is ever forced and no output path is invented.
+   (``rowsFrom``, ``approvalFields``) take the primary *structured* output
+   (ROWS/OBJECT, per ``stages/capabilities.py``) of the nearest producer that
+   has one — the convention the reference exports use — while every other
+   input must clear ``_MIN_SCORE`` on ``concept_match`` between its own
+   label/key and a *declared*, **type-compatible** output path (a scalar
+   input never receives a table/object and vice versa).  Below that the
+   pairing is dropped: no candidate is ever forced, no output path is
+   invented and ``paths[0]`` is never used as a fallback.
 4. **Reference convention** — path selectors produce a bare catalog path;
    everything else produces ``{{node:<step>/<path>}}``.
 
@@ -36,6 +39,7 @@ from ..schemas import (
     DataFlowPlan,
     WorkflowPlan,
 )
+from . import capabilities as caps
 from .configurator import _SECRET_INPUTS, inactive_keys, topological_order
 from .matching import concept_match, plan_intent
 
@@ -57,6 +61,8 @@ _STATIC_KEYS = {
     "messageId", "notifyEmail", "url", "endpointUrl", "redirectUrl",
     "spreadsheetId", "sheetName", "path", "fileName", "ipAllowlist",
     "servicePath", "entitySet", "odataService", "tokenHeader",
+    # connection / auth configuration (names and endpoints, never data)
+    "apiKeyName", "basicUser", "oauthTokenUrl", "oauthClientId", "oauthScope",
     # field names and literal identifiers, not values
     "field", "fields", "columns", "into", "binaryField", "outputField",
     "attachmentFields", "attachmentKey", "recordKey", "filter", "select",
@@ -128,7 +134,7 @@ def map_data_flow(
             if key in preset or key in _SECRET_INPUTS or key in _STATIC_KEYS:
                 continue
 
-            best = _best_pairing(spec, key, sources, concepts)
+            best = _best_pairing(spec, key, sources, concepts, entry)
             if best is not None:
                 score, source_step, source_path, basis = best
                 mappings.append(
@@ -207,16 +213,21 @@ def _upstream_sources(
     catalog: NodeCatalogManager,
     ancestor_ids: Any,
     position: dict[str, int],
-) -> list[tuple[str, tuple[str, ...], int]]:
-    """``(step_id, declared_output_paths, topo_index)`` per producer, nearest last."""
-    sources: list[tuple[str, tuple[str, ...], int]] = []
+) -> list[tuple[str, dict[str, Any], tuple[str, ...], int]]:
+    """``(step_id, catalog entry, output paths, topo index)`` per producer.
+
+    Sorted nearest-last, so ``sources[-1]`` is the producer that runs closest
+    before the consumer.
+    """
+    sources: list[tuple[str, dict[str, Any], tuple[str, ...], int]] = []
     for anc in sorted(ancestor_ids, key=lambda x: position.get(x, 1 << 30)):
         src = plan.node(anc)
         if src is None:
             continue
         paths = tuple(catalog.output_paths(src.node_type_id))
         if paths:
-            sources.append((anc, paths, position.get(anc, 1 << 30)))
+            entry = catalog.get(src.node_type_id) or {}
+            sources.append((anc, entry, paths, position.get(anc, 1 << 30)))
     return sources
 
 
@@ -265,37 +276,59 @@ def _consumer_concepts(
 def _best_pairing(
     spec: dict[str, Any],
     key: str,
-    sources: list[tuple[str, tuple[str, ...], int]],
+    sources: list[tuple[str, dict[str, Any], tuple[str, ...], int]],
     concepts: tuple[str, ...],
+    entry: dict[str, Any],
 ) -> tuple[float, str, str, str] | None:
     """Pick ``(score, source_step, source_path, basis)`` or ``None``.
 
-    Two tiers, both deterministic:
+    Two deterministic tiers, both typed:
 
-    * **path selectors** (``rowsFrom``, ``approvalFields``) name a *location*
-      rather than a value, so they take the primary output path of the
-      nearest producer — the convention the reference exports use.
+    * **path selectors** (``rowsFrom``, ``approvalFields``) name a *location
+      of rows/objects* rather than a value, so they take the primary
+      **structured** (ROWS/OBJECT) output of the nearest producer that has
+      one — the convention the reference exports use.  A producer whose
+      outputs are all scalars/untypeable never feeds a selector; with several
+      structured candidates and neither a path hint nor a concept match, the
+      pairing is dropped rather than guessed.
     * every other input must clear the lexical gate on its own label/key
-      against a declared output path; requirement concepts only break ties.
+      against a declared output path **whose type this input accepts** (a
+      scalar input never receives a table/object and vice versa — see
+      ``stages/capabilities.py``).  Requirement concepts only break ties.
     """
     if not sources:
         return None
     label = str(spec.get("label") or key)
+    input_class = caps.input_type_class(entry, key)
 
     if _uses_bare_path(key):
-        source_step, paths, _ = sources[-1]
-        path = _primary_path(paths)
-        return (
-            _MIN_SCORE,
-            source_step,
-            path,
-            f"path selector '{key}' ← nearest producer's primary output '{path}'",
-        )
+        # nearest producer first; only structured outputs qualify.
+        for source_step, src_entry, paths, _ in reversed(sources):
+            structured = [
+                p for p in paths
+                if caps.output_type(src_entry, p) in caps.STRUCTURED_TYPES
+            ]
+            if not structured:
+                continue
+            path = _primary_path(structured, label, key)
+            if path is None:
+                continue
+            return (
+                _MIN_SCORE,
+                source_step,
+                path,
+                f"path selector '{key}' ← nearest producer's structured output '{path}'",
+            )
+        return None
 
     probes = [(label, "input label"), (key, "input key")]
     best: tuple[float, str, str, str] | None = None
-    for source_step, paths, _ in sources:
+    for source_step, src_entry, paths, _ in sources:
         for path in paths:
+            if not caps.types_compatible(
+                caps.output_type(src_entry, path), input_class
+            ):
+                continue  # proven type mismatch — never forced
             for probe, why in probes:
                 score = concept_match(probe, path)
                 if score < _MIN_SCORE:
@@ -311,12 +344,33 @@ def _best_pairing(
     return best
 
 
-def _primary_path(paths: tuple[str, ...]) -> str:
-    for hint in _PATH_HINTS:
-        for path in paths:
-            if hint in path.lower():
-                return path
-    return paths[0]
+def _primary_path(
+    paths: list[str], *probes: str
+) -> str | None:
+    """The structured output a path selector points at — ``None`` if unclear.
+
+    A declared hint (``result``/``rows``/``items``/…) or a concept match
+    against the input's own label decides; a single structured candidate is
+    unambiguous.  With several candidates and no evidence the selector stays
+    unwired: ``paths[0]`` is never used as a fallback.
+    """
+    if not paths:
+        return None
+    if len(paths) == 1:
+        return paths[0]
+    scored = [
+        (
+            1.0 if any(hint in p.lower() for hint in _PATH_HINTS) else 0.0,
+            max((concept_match(probe, p) for probe in probes if probe), default=0.0),
+            -i,
+            p,
+        )
+        for i, p in enumerate(paths)
+    ]
+    best = max(scored)
+    if best[0] == 0.0 and best[1] < _MIN_SCORE:
+        return None
+    return best[3]
 
 
 def _is_required_unfilled(spec: dict[str, Any], key: str) -> bool:

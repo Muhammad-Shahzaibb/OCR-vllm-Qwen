@@ -97,9 +97,10 @@ def _safe_json(resp: requests.Response) -> dict:
 
 
 st.session_state.setdefault("schema_text", json.dumps(DEFAULT_SCHEMA, indent=2, ensure_ascii=False))
-st.session_state.setdefault("instructions_text", DEFAULT_INSTRUCTIONS)
+# Default instructions - for summarize it's optional, for classify it lets LLM decide
+st.session_state.setdefault("instructions_text", "")
 st.session_state.setdefault("source_text", "")
-st.session_state.setdefault("labels_text", DEFAULT_CLASSIFY_LABELS)
+st.session_state.setdefault("labels_text", "")  # classify now uses LLM's own labels
 st.session_state.setdefault("style_text", "clear and professional")
 
 with st.sidebar:
@@ -174,14 +175,22 @@ with col_node:
         st.markdown('<p class="prop-label">JSON schema</p>', unsafe_allow_html=True)
         st.text_area("JSON schema", key="schema_text", height=220, label_visibility="collapsed")
 
+    if "question" in fields and operation == "document_qa":
+        st.markdown('<p class="prop-label">Question</p>', unsafe_allow_html=True)
+        st.text_area("Question about the document", key="instructions_text", height=120, label_visibility="collapsed")
+
     if "instructions" in fields:
-        label = "Instructions / question" if operation == "analyze" else "Instructions"
+        # For classify/summarize/document_qa, instructions/question is optional
+        if operation in ("classify", "summarize", "document_qa"):
+            label = "Instructions / question" if operation == "analyze" else "Instructions / question (optional)"
+        else:
+            label = "Instructions / question" if operation == "analyze" else "Instructions"
         st.markdown(f'<p class="prop-label">{label}</p>', unsafe_allow_html=True)
         st.text_area("Instructions", key="instructions_text", height=120, label_visibility="collapsed")
 
-    if "labels" in fields:
-        st.markdown('<p class="prop-label">Allowed labels</p>', unsafe_allow_html=True)
-        st.text_input("Labels", key="labels_text", label_visibility="collapsed")
+    if "labels" in fields and operation == "classify":
+        st.markdown('<p class="prop-label">Allowed labels (optional - LLL will classify on its own)</p>', unsafe_allow_html=True)
+        st.text_input("Labels", key="labels_text", label_visibility="collapsed", help="Leave empty for LLM to classify based on content")
 
     if "style" in fields:
         st.markdown('<p class="prop-label">Rewrite style</p>', unsafe_allow_html=True)
@@ -209,6 +218,8 @@ with col_out:
         "labels": st.session_state.get("labels_text") or "",
         "style": st.session_state.get("style_text") or "",
     }
+    if "question" in fields:
+        data["question"] = st.session_state.get("instructions_text") or ""
     if "json_schema" in fields:
         try:
             json.loads(st.session_state["schema_text"])

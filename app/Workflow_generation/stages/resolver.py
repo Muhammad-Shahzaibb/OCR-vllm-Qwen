@@ -4,8 +4,12 @@ The model said *what* must happen; this stage decides *which real catalog node*
 does it.  Everything here is pure Python:
 
 1. **Hard filters first** — availability policy, trigger/branch/join role,
-   operation-axis compatibility (``match_operation``) and IO compatibility.
-   A candidate that fails any check is never ranked.
+   operation-axis compatibility (``match_operation``), **capability**
+   (``stages/capabilities.py``: the step's required operations must be
+   performable by the node), the **provider policy** (MUNTQ by default, a
+   third-party model only when the request names it) and IO compatibility.
+   A candidate that fails any check is never ranked; a missing capability is
+   never substituted by a vaguely related node.
 2. **Ranking** — a lexical intent score (the shared ``matching`` helpers) gated
    at ``settings.resolution_min_score``, with the hybrid retrieval score used
    only as a *ranking* signal among candidates that already passed the gate.
@@ -31,6 +35,7 @@ from ..catalog.manager import NodeCatalogManager
 from ..config import WorkflowSettings
 from ..retrieval.engine import RetrievalResult
 from ..schemas import (
+    AbstractCondition,
     AbstractPlan,
     AbstractStep,
     AnalyzedRequirements,
@@ -39,6 +44,7 @@ from ..schemas import (
     PlannedCondition,
     WorkflowPlan,
 )
+from . import capabilities as caps
 from .configurator import _SECRET_INPUTS, parse_options
 from .matching import concept_match, intent_score, match_operation, plan_intent
 from .planner import repair_plan
@@ -56,9 +62,6 @@ _KIND_MARKERS: dict[str, tuple[str, ...]] = {
 #: declared options (muntq/LLM/SAP/convert-to-file nodes).  ``mode`` is
 #: deliberately excluded — its meaning differs per node.
 _OPERATION_INPUT_KEY = "operation"
-
-#: Which declared output is the "main" result when nothing more specific matches.
-_PRIMARY_PATH_HINTS = ("result", "data", "value", "body", "content")
 
 #: Plain-language operators → the strings the reference workflow uses.
 _OPERATOR_MAP = {
@@ -119,11 +122,17 @@ def resolve_plan(
     retrieval: RetrievalResult,
     catalog: NodeCatalogManager,
     settings: WorkflowSettings,
+    *,
+    prompt: str | None = None,
 ) -> ResolveOutcome:
     catalog.ensure_loaded()
     issues: list[str] = []
     unresolved: list[str] = list(abstract.unresolved_requirements)
     choices: dict[str, ResolutionChoice] = {}
+
+    # Provider policy: the request may name a model provider explicitly; the
+    # deployment default (MUNTQ) applies to every other AI requirement.
+    requested = caps.requested_provider(prompt, *caps.requirement_corpus(analysis))
 
     if not abstract.steps:
         unresolved.append(
@@ -149,8 +158,10 @@ def resolve_plan(
 
     # --- 1. resolve every step against the active catalog ---------------- #
     for step in abstract.steps:
+        step_ops = caps.step_operations(step, analysis)
         entry, choice, why = _resolve_step(
-            step, analysis, ret_scores, catalog, settings, known_apps
+            step, analysis, ret_scores, catalog, settings, known_apps,
+            step_ops=step_ops, requested=requested,
         )
         if entry is None:
             line = (
@@ -162,7 +173,7 @@ def resolve_plan(
             unresolved.append(line)
             continue
         choices[step.id] = choice
-        node, preset_issues, preset_unresolved = _build_node(step, entry, catalog)
+        node, preset_issues, preset_unresolved = _build_node(step, entry, catalog, step_ops)
         resolved[step.id] = node
         # a step that names an application extends the workflow's app set
         known_apps |= _entry_apps(entry)
@@ -229,29 +240,40 @@ def _resolve_step(
     catalog: NodeCatalogManager,
     settings: WorkflowSettings,
     known_apps: set[str] | None = None,
+    step_ops: frozenset[str] | set[str] | None = None,
+    requested: str | None = None,
 ) -> tuple[dict[str, Any] | None, ResolutionChoice | None, str]:
     probe = _probe(step, analysis)
     if not probe:
         return None, None, "the step carries no describable intent"
     known_apps = known_apps or set()
+    required_ops = set(step_ops or ())
 
     gate = settings.resolution_min_score
     eligible: list[tuple[float, float, dict[str, Any], list[str]]] = []
     best_rejected: tuple[float, dict[str, Any]] | None = None  # (intent, entry)
+    reject_reasons: dict[str, str] = {}
 
     for entry in catalog.all_nodes(include_unavailable=False):
-        blocked, _reason = _hard_filters(step, entry, catalog)
+        blocked, reason = _hard_filters(step, entry, catalog, required_ops, requested)
         if blocked:
+            type_id = str(entry.get("nodeTypeId"))
+            if type_id not in reject_reasons:
+                reject_reasons[type_id] = reason
             continue
         lex = min(1.0, intent_score(probe, entry))
         if best_rejected is None or lex > best_rejected[0]:
             best_rejected = (lex, entry)
         if lex < gate:
             continue
-        score, reasons = _rank(step, entry, lex, ret_scores, catalog, known_apps)
+        score, reasons = _rank(
+            step, entry, lex, ret_scores, catalog, known_apps, required_ops
+        )
         eligible.append((score, lex, entry, reasons))
 
     if not eligible:
+        blocked = sorted(set(reject_reasons.values()))
+        suffix = f" — {'; '.join(blocked[:2])}" if blocked else ""
         if best_rejected is not None:
             lex, entry = best_rejected
             return (
@@ -260,7 +282,17 @@ def _resolve_step(
                 f"best available candidate '{entry.get('nodeTypeId')}' scored "
                 f"{lex:.2f} < resolution_min_score {gate:.2f}",
             )
-        return None, None, "the catalog has no candidate for this step's role"
+        if required_ops:
+            wanted = ", ".join(sorted(required_ops))
+            return (
+                None,
+                None,
+                "no available node performs the required operation(s) "
+                f"[{wanted}]"
+                + (f" for provider '{requested}'" if requested else "")
+                + suffix,
+            )
+        return None, None, "the catalog has no candidate for this step's role" + suffix
 
     score, lex, entry, reasons = max(eligible, key=lambda t: (t[0], t[1]))
     type_id = str(entry.get("nodeTypeId"))
@@ -329,9 +361,13 @@ def _requirement(analysis: AnalyzedRequirements, ref: str) -> Any | None:
 
 
 def _hard_filters(
-    step: AbstractStep, entry: dict[str, Any], catalog: NodeCatalogManager
+    step: AbstractStep,
+    entry: dict[str, Any],
+    catalog: NodeCatalogManager,
+    required_ops: set[str] | None = None,
+    requested: str | None = None,
 ) -> tuple[bool, str]:
-    """Role / operation / IO compatibility.  ``(True, reason)`` = rejected."""
+    """Role / capability / provider / IO compatibility.  ``(True, reason)`` = rejected."""
     if step.kind == "trigger":
         if not entry.get("isTrigger"):
             return True, "not a trigger"
@@ -355,6 +391,19 @@ def _hard_filters(
         if options and match_operation(step.operation, options) is None:
             return True, f"operation '{step.operation}' is not one of its operations"
 
+    # capability axis: every operation the step requires must be performable by
+    # this node — a missing capability is never papered over with a vaguely
+    # related node.
+    if required_ops:
+        node_ops = caps.cached_node_operations(entry)
+        if not (set(required_ops) & set(node_ops)):
+            missing = ", ".join(sorted(set(required_ops) - set(node_ops)))
+            return True, f"does not perform [{missing}]"
+
+    # provider policy: MUNTQ by default, a third-party model only on request
+    if not caps.provider_allows(entry, requested):
+        return True, caps.provider_note(entry, requested)
+
     # IO compatibility: an action that needs upstream data must be able to take
     # it — a node without a single non-secret input cannot consume anything.
     if step.kind == "action" and step.requires:
@@ -372,6 +421,7 @@ def _rank(
     ret_scores: dict[str, float],
     catalog: NodeCatalogManager,
     known_apps: set[str],
+    required_ops: set[str] | None = None,
 ) -> tuple[float, list[str]]:
     type_id = str(entry.get("nodeTypeId"))
     reasons: list[str] = []
@@ -407,6 +457,14 @@ def _rank(
         if options and match_operation(step.operation, options):
             score += 0.10
             reasons.append(f"operation '{step.operation}'")
+
+    # A candidate that can do *everything* the step asks for beats one that
+    # merely intersects it (an "extract and email" step must not land on a
+    # node that only emails).
+    if required_ops:
+        if required_ops <= set(caps.cached_node_operations(entry)):
+            score += 0.10
+            reasons.append("performs every required operation")
 
     if step.kind == "condition":
         labels = catalog.branching_labels(type_id)
@@ -445,6 +503,7 @@ def _build_node(
     step: AbstractStep,
     entry: dict[str, Any],
     catalog: NodeCatalogManager,
+    required_ops: set[str] | frozenset[str] | None = None,
 ) -> tuple[PlanNode, list[str], list[str]]:
     issues: list[str] = []
     unresolved: list[str] = []
@@ -456,6 +515,12 @@ def _build_node(
         matched = match_operation(step.operation, options)
         if matched:
             preset["operation"] = matched
+    if "operation" not in preset and options:
+        # No explicit hint: derive the catalog's own option from what the step
+        # requires, so a classification step never runs as Extract.
+        derived = caps.operation_option_for(set(required_ops or ()), options)
+        if derived:
+            preset["operation"] = derived
 
     # --- input type hint for the AI operation node ------------------------ #
     if entry.get("nodeTypeId") == "muntq.ai-operation":
@@ -512,6 +577,7 @@ def _apply_conditions(
             continue
 
         source_node = resolved[source_id]
+        source_entry = catalog.get(source_node.node_type_id) or {}
         outputs = catalog.output_paths(source_node.node_type_id)
         if not outputs:
             line = (
@@ -523,15 +589,6 @@ def _apply_conditions(
             unresolved.append(line)
             continue
 
-        path = _primary_path(outputs)
-        basis = "first declared output"
-        if cond.field:
-            ranked = sorted(
-                ((concept_match(cond.field, p), p) for p in outputs), reverse=True
-            )
-            if ranked and ranked[0][0] >= 0.45:
-                path, basis = ranked[0][1], f"matched '{cond.field}'"
-
         operator = _map_operator(cond.operator)
         value = (cond.value or "").strip()
         if not value and operator not in _VALUELESS_OPERATORS:
@@ -541,6 +598,20 @@ def _apply_conditions(
             )
             if line not in unresolved:
                 unresolved.append(line)
+
+        # Typed operand selection: never the first declared output, never an
+        # output whose type cannot be evaluated with this operator.
+        path, basis = _select_condition_path(source_entry, outputs, cond, operator, value)
+        if path is None:
+            line = (
+                f"Condition '{(cond.description or step.intent)[:80]}' tests "
+                f"'{source_id}', but none of its outputs ({', '.join(outputs)}) can be "
+                f"evaluated with '{operator}'; its branch rules were not configured."
+            )
+            issues.append(f"resolve: {step.id}: {line}")
+            if line not in unresolved:
+                unresolved.append(line)
+            continue
 
         left = "{{node:%s/%s}}" % (source_id, path)
         node.preset_config["conditions"] = [
@@ -593,12 +664,70 @@ def _map_operator(raw: str | None) -> str:
     return _OPERATOR_MAP.get(text.lower(), text)
 
 
-def _primary_path(paths: list[str]) -> str:
-    for hint in _PRIMARY_PATH_HINTS:
-        for path in paths:
-            if hint in path.lower():
-                return path
-    return paths[0]
+def _select_condition_path(
+    entry: dict[str, Any],
+    outputs: list[str],
+    cond: AbstractCondition,
+    operator: str,
+    value: str,
+) -> tuple[str | None, str]:
+    """Pick the output a branch rule may legally test — or ``None``.
+
+    Three deterministic tiers, and **no first-output fallback**:
+
+    1. a path whose concept matches what the condition says it tests *and*
+       whose type the operator can evaluate;
+    2. a *sub-path* of a structured output — the requirement names the value
+       ("amount"), the catalog names the container ("Form"), giving the
+       ``Form.amount`` convention the reference exports use;
+    3. failing that, any type-compatible path (the operator's own type is the
+       contract: numeric tests need a number, boolean tests a boolean,
+       classification tests a text value).
+
+    When nothing is compatible the condition stays unconfigured and is
+    reported — an untestable rule must never be silently wired to whatever
+    output happens to come first.
+    """
+    types = {path: caps.output_type(entry, path) for path in outputs}
+    field = (cond.field or "").strip()
+
+    ranked = sorted(((concept_match(field, path), path) for path in outputs), reverse=True)
+    for score, path in ranked:
+        if score >= 0.45 and caps.operand_problem(types[path], operator, value) is None:
+            return path, f"matched '{field}' ({types[path]}, concept {score:.2f})"
+
+    # A field *inside* a structured output: the requirement names the value
+    # ("amount"), the catalog names the container ("Form") — together they are
+    # the sub-path convention the reference exports use
+    # (``{{node:triage/Intelligence.Result.priority}}``).  The sub-path's own
+    # type is usually undeclared (UNKNOWN), so operand rules only block it when
+    # the container itself is what would be compared.
+    if field and "{{" not in field and "/" not in field:
+        containers = sorted(
+            (p for p in outputs if types[p] in caps.STRUCTURED_TYPES),
+            key=lambda p: (concept_match(field, p), -outputs.index(p)),
+            reverse=True,
+        )
+        for container in containers:
+            if field == container or field.startswith(container + "."):
+                sub = field
+            else:
+                sub = f"{container}.{field}"
+            sub_type = types.get(sub) or caps.output_type(entry, sub)
+            if caps.operand_problem(sub_type, operator, value) is None:
+                return sub, f"'{field}' inside the {types[container]} output '{container}'"
+
+    compatible = [
+        path for path in outputs
+        if caps.operand_problem(types[path], operator, value) is None
+    ]
+    if compatible:
+        best = max(
+            compatible,
+            key=lambda path: (concept_match(field, path), -outputs.index(path)),
+        )
+        return best, f"type-compatible {types[best]} output for '{operator}'"
+    return None, ""
 
 
 # --------------------------------------------------------------------------- #

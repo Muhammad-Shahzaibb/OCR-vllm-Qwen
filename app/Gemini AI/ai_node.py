@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import sys
@@ -126,6 +127,8 @@ class GeminiNodeRunner:
             return _from_extract("file", "extract", result)
         if operation == "classify":
             return await self._classify(kind, payload, labels)
+        if operation == "document_qa":
+            return await self._document_qa(kind, payload, instructions)
         return await self._summarize(kind, payload, instructions)
 
     async def _run_text(
@@ -202,11 +205,8 @@ class GeminiNodeRunner:
         self, kind: str, payload: bytes, labels: str
     ) -> AiNodeResponse:
         request_id = str(uuid.uuid4())
-        label_list = labels.strip() or DEFAULT_CLASSIFY_LABELS
-        intro = (
-            f"Classify this document. Allowed labels: {label_list}\n"
-            "Return JSON only."
-        )
+        # When no labels provided, let the LLM classify on its own based on file content
+        intro = "Classify this document based on its content. Return JSON only: {\"label\": string, \"confidence\": number 0-1, \"reason\": string}."
         content, pages_n, batches = await self._payload_to_content(kind, payload, intro)
         raw = await self._llm.complete(CLASSIFY_SYSTEM, content, request_id)
         parsed = _parse_json_loose(raw)
@@ -227,9 +227,13 @@ class GeminiNodeRunner:
         self, kind: str, payload: bytes, instructions: str
     ) -> AiNodeResponse:
         request_id = str(uuid.uuid4())
-        intro = instructions.strip() or "Summarize this document in a few short paragraphs."
-        content, pages_n, batches = await self._payload_to_content(kind, payload, intro)
-        out = await self._llm.complete(SUMMARIZE_SYSTEM, content, request_id)
+        # When no instructions given, just summarize the content directly
+        intro = instructions.strip() or "Summarize the content of this document in a few short paragraphs."
+        if kind == "pdf":
+            out, pages_n, batches = await self._summarize_pdf(payload, intro, request_id)
+        else:
+            content, pages_n, batches = await self._payload_to_content(kind, payload, intro)
+            out = await self._llm.complete(SUMMARIZE_SYSTEM, content, request_id)
         return AiNodeResponse(
             input_type="file",
             operation="summarize",
@@ -237,6 +241,114 @@ class GeminiNodeRunner:
             text=out,
             pages_processed=pages_n,
             batches=batches,
+            model=self._settings.llm_model,
+            request_id=request_id,
+        )
+
+    async def _summarize_pdf(
+        self, payload: bytes, intro: str, request_id: str
+    ) -> tuple[str, int, int]:
+        pages = render_pdf_to_images(payload, self._settings)
+        batches = batch_pages(pages, self._settings.effective_pages_per_batch)
+        if len(batches) == 1:
+            content = pages_to_multimodal_content(intro, batches[0])
+            out = await self._llm.complete(SUMMARIZE_SYSTEM, content, request_id)
+            return out, len(pages), 1
+
+        semaphore = asyncio.Semaphore(self._settings.max_concurrent_llm_calls)
+        seed_nums = ", ".join(str(p.page_number) for p in batches[0])
+        seed_prompt = (
+            f"You are reading pages [{seed_nums}] of a {len(pages)}-page document.\n"
+            "Summarize all key information, facts, entities, numbers, and details from these pages.\n"
+            f"Caller instructions: {intro}"
+        )
+        async with semaphore:
+            seed_summary = await self._llm.complete(
+                SUMMARIZE_SYSTEM,
+                pages_to_multimodal_content(seed_prompt, batches[0]),
+                request_id,
+            )
+        seed_context = seed_summary.strip()[:1500]
+
+        async def _summarize_batch(idx: int, batch: list[PageImage]) -> tuple[int, str]:
+            page_nums = ", ".join(str(p.page_number) for p in batch)
+            cont_prompt = (
+                f"You are reading pages [{page_nums}] of a {len(pages)}-page document.\n"
+                "Other pages are summarized separately. Summarize ONLY the new information, facts, "
+                "entities, numbers, and details visible on these pages — do not repeat earlier pages.\n"
+                f"Caller instructions: {intro}\n\n"
+                f"### Context from start of document (pages [{seed_nums}])\n"
+                f"{seed_context}"
+            )
+            async with semaphore:
+                part = await self._llm.complete(
+                    SUMMARIZE_SYSTEM,
+                    pages_to_multimodal_content(cont_prompt, batch),
+                    request_id,
+                )
+            return idx, part
+
+        if self._settings.extraction_parallel_after_seed:
+            paired = await asyncio.gather(
+                *[_summarize_batch(idx, b) for idx, b in enumerate(batches[1:], start=1)]
+            )
+            rest_summaries = [text for _, text in sorted(paired, key=lambda x: x[0])]
+        else:
+            rest_summaries = [
+                (await _summarize_batch(idx, b))[1]
+                for idx, b in enumerate(batches[1:], start=1)
+            ]
+
+        all_summaries = [seed_summary, *rest_summaries]
+        sections = "\n\n".join(
+            f"--- Pages {', '.join(str(p.page_number) for p in batch)} ---\n{text.strip()}"
+            for batch, text in zip(batches, all_summaries)
+            if text and text.strip()
+        )
+        final_prompt = (
+            f"{intro}\n\n"
+            f"Below are summaries from all {len(pages)} pages of the document, in order. "
+            "Synthesize them into one complete, coherent final summary covering the entire document.\n\n"
+            f"{sections}"
+        )
+        async with semaphore:
+            final_out = await self._llm.complete(SUMMARIZE_SYSTEM, final_prompt, request_id)
+        return final_out, len(pages), len(batches)
+
+    async def _document_qa(
+        self, kind: str, payload: bytes, instructions: str
+    ) -> AiNodeResponse:
+        """Read the entire document (max 5 pages) and answer the question based on its content.
+        
+        `instructions` holds the question to ask about the document.
+        """
+        request_id = str(uuid.uuid4())
+        question = instructions.strip()
+        if not question:
+            raise InvalidInputError("A question is required for document_qa operation.")
+        # For PDF, render pages; for other files, convert to text
+        if kind == "pdf":
+            pages = render_pdf_to_images(payload, self._settings)
+            if len(pages) > 5:
+                # Only use first 5 pages
+                pages = pages[:5]
+            if len(pages) == 1:
+                content = pages_to_multimodal_content(question, [pages[0]])
+            else:
+                # Combine multiple pages up to 5
+                content = pages_to_multimodal_content(question, pages)
+        else:
+            # For non-PDF files, get the text content
+            content, _, _ = await self._payload_to_content(kind, payload, question)
+        
+        out = await self._llm.complete(SUMMARIZE_SYSTEM, content, request_id)
+        return AiNodeResponse(
+            input_type="file",
+            operation="document_qa",
+            output_kind="text",
+            text=out,
+            pages_processed=len(pages) if kind == "pdf" else 0,
+            batches=1,
             model=self._settings.llm_model,
             request_id=request_id,
         )
