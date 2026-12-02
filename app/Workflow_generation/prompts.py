@@ -95,7 +95,12 @@ Hard rules
 4. Condition steps carry a `condition` (what is tested, on which earlier step,
    with which operator and value) plus `on_true` / `on_false` pointing at the
    next step ids — use null when a branch intentionally ends the workflow.
-   Never leave a branch target ambiguous.
+   Never leave a branch target ambiguous. Work that runs inside a branch is
+   reached THROUGH that branch: `on_true`/`on_false` name the branch's first
+   step, and any further step of the same branch lists the previous step of
+   that branch in `depends_on`. A non-condition step must never list a
+   condition step in `depends_on` — a condition only exits through its
+   branches, so such a step would run on every path.
 5. `requires` / `produces` name data in plain language ("the attached PDF file",
    "extracted invoice rows") — never node ids, output paths or config keys.
 6. `operation` is an optional verb matching what the step does ("extract",
@@ -113,6 +118,9 @@ Hard rules
 The capability digest below lists what THIS deployment can do. A capability that
 is not listed (or is marked unavailable) cannot be used: describe the step anyway
 and add a line to `unresolved_requirements` saying the capability is missing.
+Check the digest before reporting anything missing — capabilities are listed by
+their own name, so an entry phrased differently still counts (for example "Send a
+message" sends an email, "On message received" is an email trigger).
 
 Before answering: one trigger first, no cycles, every requirement covered, every
 condition has both branches resolved (or explicitly null).
@@ -129,10 +137,17 @@ def build_abstract_planner_user(
     budget: int,
 ) -> str:
     sections: list[str] = []
-    sections.append("## Requirement analysis\n" + to_json(analysis.model_dump(), 8000))
+    # The digest is the model's ONLY evidence about what this deployment can
+    # do — build it first at its own guarantee and shrink the analysis around
+    # it, so a large analysis can never push the digest past the final clip.
+    digest_json = to_json(list(capability_digest), max(4000, budget // 3))
+    analysis_json = to_json(
+        analysis.model_dump(), max(1500, budget - len(digest_json) - 400)
+    )
+    sections.append("## Requirement analysis\n" + analysis_json)
     sections.append(
         "## Capabilities available in this deployment (name/app only — not node ids)\n"
-        + to_json(list(capability_digest), max(3000, budget // 3))
+        + digest_json
     )
     body = "\n\n".join(sections)
     return (

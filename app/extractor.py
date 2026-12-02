@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import json
 import logging
 import re
@@ -87,12 +88,16 @@ class Extractor:
         if json_schema is not None:
             content = build_text_extract_content(json_schema, instructions, source_text)
             async with self._semaphore:
-                raw = await self._llm.extract_json(SYSTEM_PROMPT, content, json_schema, request_id)
+                raw = await self._llm.extract_json(
+                    _with_current_date(SYSTEM_PROMPT), content, json_schema, request_id
+                )
             parsed = _try_parse_json(raw)
         else:
             content = build_free_text_extract_content(instructions, source_text)
             async with self._semaphore:
-                raw = await self._llm.complete(FREE_JSON_SYSTEM_PROMPT, content, request_id)
+                raw = await self._llm.complete(
+                    _with_current_date(FREE_JSON_SYSTEM_PROMPT), content, request_id
+                )
             parsed = _try_parse_free_json(raw)
         if parsed is None:
             warnings.append(
@@ -324,12 +329,16 @@ class Extractor:
                 json_schema, instructions, pages, is_continuation, partial_result
             )
             async with self._semaphore:
-                return await self._llm.extract_json(SYSTEM_PROMPT, content, json_schema, request_id)
+                return await self._llm.extract_json(
+                    _with_current_date(SYSTEM_PROMPT), content, json_schema, request_id
+                )
         content = build_free_user_content(
             instructions, pages, is_continuation, partial_result
         )
         async with self._semaphore:
-            return await self._llm.complete(FREE_JSON_SYSTEM_PROMPT, content, request_id)
+            return await self._llm.complete(
+                _with_current_date(FREE_JSON_SYSTEM_PROMPT), content, request_id
+            )
 
     async def _validate_and_repair(
         self,
@@ -395,6 +404,10 @@ class Extractor:
             raw = await self._llm.extract_json(SYSTEM_PROMPT, content, json_schema, request_id)
         parsed = _try_parse_json(raw)
         return parsed if parsed is not None else bad_result
+
+
+def _with_current_date(system_prompt: str) -> str:
+    return f"{system_prompt}\n\nCurrent date: {datetime.now().strftime('%Y-%m-%d')}."
 
 
 def _validate_schema_shape(json_schema: dict[str, Any]) -> None:

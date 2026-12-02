@@ -17,6 +17,7 @@ Design notes
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -80,11 +81,18 @@ async def plan_abstract(
 # --------------------------------------------------------------------------- #
 
 
-def capability_digest(catalog: NodeCatalogManager, limit: int = 80) -> list[dict[str, Any]]:
+def capability_digest(
+    catalog: NodeCatalogManager, limit: int = 80, max_chars: int = 3400
+) -> list[dict[str, Any]]:
     """App + capability names only (no node ids, no inputs, no examples).
 
     Enough for the model to phrase steps in terms this deployment can serve;
-    too small to smuggle the catalog into the prompt.
+    too small to smuggle the catalog into the prompt.  A per-entry description
+    field was deliberately removed: with it the digest ran to ~7.4k chars and
+    the prompt clipped it to ~3k — every app past the cut-off (gmail, outlook)
+    was invisible, and the model honestly reported "capability not listed" for
+    capabilities this deployment *does* have.  The returned list itself stops
+    at ``max_chars`` so the prompt-side clip never has to cut it mid-JSON.
     """
     catalog.ensure_loaded()
     out: list[dict[str, Any]] = []
@@ -99,8 +107,8 @@ def capability_digest(catalog: NodeCatalogManager, limit: int = 80) -> list[dict
             entry["starts_workflow"] = True
         if node.get("branching"):
             entry["branches"] = True
-        description = " ".join(str(node.get(k) or "") for k in ("description", "summary"))
-        entry["what"] = " ".join(description.split())[:160]
+        if len(json.dumps([*out, entry], ensure_ascii=False)) > max_chars:
+            break
         out.append(entry)
     return out
 

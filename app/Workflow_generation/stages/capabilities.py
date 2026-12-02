@@ -143,6 +143,12 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "schedule", "scheduled", "every day", "every hour", "every minute",
         "every week", "every month", "daily", "weekly", "monthly", "cron",
         "interval", "at 9am", "each day", "each hour",
+        # periodicity language the analyzer passes through verbatim: an
+        # action node can never satisfy it, so deriving it keeps e.g. an
+        # email trigger from out-ranking the schedule trigger.
+        "each month", "end of month", "end of each month", "end of the month",
+        "month end", "every morning", "each morning", "every evening",
+        "every night", "every year", "each year", "annually", "quarterly",
     )),
     ("trigger.form_submit", (
         "form", "forms", "survey", "submission", "submitted", "submit the form",
@@ -677,9 +683,15 @@ def step_operations(step: Any, analysis: Any = None) -> frozenset[str]:
         ops.add("join.merge")
 
     if not ops:
-        # Secondary evidence: the operation axis text and the requirements the
-        # step claims to cover.
-        secondary: list[Any] = [getattr(step, "operation", "") or ""]
+        # Secondary evidence: only the requirements the step claims to cover.
+        # The operation axis (``step.operation``) is deliberately NOT used to
+        # derive *required* capabilities: it is free text the planner wrote
+        # ("create record" for a step that merely saves rows to a sheet), and
+        # derived operations enter a HARD filter — a wrong phrase would block
+        # the very node the intent names.  The axis still constrains nodes
+        # that declare operation options (``_hard_filters``) and boosts
+        # ranking elsewhere, where a mismatch cannot lock a step out.
+        secondary: list[Any] = []
         if analysis is not None:
             for ref in getattr(step, "requirement_refs", None) or []:
                 req = _requirement(analysis, ref)

@@ -181,7 +181,7 @@ def resolve_plan(
         unresolved.extend(preset_unresolved)
 
     # --- 2. edges: depends_on → MAIN, on_true/on_false → ROUTE ------------ #
-    issues.extend(_wire_edges(abstract, resolved, catalog, settings))
+    issues.extend(_wire_edges(abstract, resolved, catalog, settings, unresolved))
 
     # --- 3. condition rules from catalog output paths (needs both passes) -- #
     _apply_conditions(abstract, resolved, catalog, issues, unresolved)
@@ -480,7 +480,17 @@ def _hard_filters(
     if step.operation:
         options = _operation_options(entry)
         if options and match_operation(step.operation, options) is None:
-            return True, f"operation '{step.operation}' is not one of its operations"
+            # The operation hint is free text the planner wrote; the intent-
+            # derived capabilities are stronger evidence. When the node
+            # already performs a required operation, the hint's phrasing
+            # ("convert to file" vs the node's "Convert to CSV") must not
+            # overrule what the step actually says it needs.
+            vouched = bool(required_ops) and (
+                set(required_ops)
+                & set(caps.implied_operations(caps.cached_node_operations(entry)))
+            )
+            if not vouched:
+                return True, f"operation '{step.operation}' is not one of its operations"
 
     # capability axis: every operation the step requires must be performable by
     # this node — a missing capability is never papered over with a vaguely
@@ -1007,6 +1017,7 @@ def _wire_edges(
     resolved: dict[str, PlanNode],
     catalog: NodeCatalogManager,
     settings: WorkflowSettings,
+    unresolved: list[str],
 ) -> list[str]:
     issues: list[str] = []
 
@@ -1044,6 +1055,39 @@ def _wire_edges(
             routes.append(PlanRoute(label=false_label, order=1, next=None))
         node.routes = routes
         node.next = []
+
+    # An action that depends on a condition step but got no branch slot never
+    # becomes a route target: the condition only exits through its routes
+    # (wired above), so this step would silently become UNCONDITIONAL.  The
+    # plan did not say which branch it belongs to — deterministic code cannot
+    # guess — so it stays reachable on the main path AND the ambiguity is
+    # reported instead of hidden.  A step that IS named by on_true/on_false is
+    # already on its branch; that wiring is correct and never reported.
+    route_targets = {
+        route.next
+        for node in resolved.values()
+        for route in node.routes
+        if route.next
+    }
+    for step in abstract.steps:
+        node = resolved.get(step.id)
+        if node is None or step.kind != "action" or step.id in route_targets:
+            continue
+        condition_deps = [
+            dep for dep in step.depends_on
+            if (resolved.get(dep) is not None and resolved[dep].role == "condition")
+        ]
+        if not condition_deps:
+            continue
+        line = (
+            f"Step '{step.id}' ({(step.intent or '').strip()[:80]}) depends on a "
+            f"branch condition ('{condition_deps[0]}') without naming which branch "
+            "it belongs to; it was placed on the main path instead of a branch — "
+            "confirm the branch it should run on."
+        )
+        issues.append(f"resolve: {step.id}: {line}")
+        if line not in unresolved:
+            unresolved.append(line)
 
     # Steps whose dependency did not resolve: keep them reachable by linking the
     # nearest resolved ancestor, otherwise the nearest preceding resolved step.

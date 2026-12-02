@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import json
 import logging
 import uuid
@@ -46,6 +47,10 @@ OCR_SYSTEM = (
     "You are an OCR engine. Output ONLY the visible text in reading order. "
     "Preserve original language and script. No commentary."
 )
+
+
+def _with_current_date(system_prompt: str) -> str:
+    return f"{system_prompt}\n\nCurrent date: {datetime.now().strftime('%Y-%m-%d')}."
 
 
 class AiNodeRunner:
@@ -151,7 +156,7 @@ class AiNodeRunner:
             f"---\n{text}"
         )
         out = await self._llm.complete(
-            REWRITE_SYSTEM, prompt, request_id, temperature=0.4
+            _with_current_date(REWRITE_SYSTEM), prompt, request_id, temperature=0.4
         )
         return AiNodeResponse(
             input_type="text",
@@ -185,7 +190,7 @@ class AiNodeRunner:
             request_id = str(uuid.uuid4())
             intro = instructions.strip() or "Describe this image in detail."
             content = pages_to_multimodal_content(intro, [page])
-            out = await self._llm.complete(ANALYZE_SYSTEM, content, request_id)
+            out = await self._llm.complete(_with_current_date(ANALYZE_SYSTEM), content, request_id)
             return AiNodeResponse(
                 input_type="image",
                 operation="analyze",
@@ -205,7 +210,7 @@ class AiNodeRunner:
         # When no labels provided, let the LLM classify on its own based on file content
         intro = "Classify this document based on its content. Return JSON only: {\"label\": string, \"confidence\": number 0-1, \"reason\": string}."
         content, pages_n, batches = await self._payload_to_content(kind, payload, intro)
-        raw = await self._llm.complete(CLASSIFY_SYSTEM, content, request_id)
+        raw = await self._llm.complete(_with_current_date(CLASSIFY_SYSTEM), content, request_id)
         parsed = _parse_json_loose(raw)
         classify = _normalize_classify(parsed, raw)
         return AiNodeResponse(
@@ -230,7 +235,7 @@ class AiNodeRunner:
             out, pages_n, batches = await self._summarize_pdf(payload, intro, request_id)
         else:
             content, pages_n, batches = await self._payload_to_content(kind, payload, intro)
-            out = await self._llm.complete(SUMMARIZE_SYSTEM, content, request_id)
+            out = await self._llm.complete(_with_current_date(SUMMARIZE_SYSTEM), content, request_id)
         return AiNodeResponse(
             input_type="file",
             operation="summarize",
@@ -268,7 +273,7 @@ class AiNodeRunner:
             # For non-PDF files, get the text content
             content, _, _ = await self._payload_to_content(kind, payload, question)
         
-        out = await self._llm.complete(SUMMARIZE_SYSTEM, content, request_id)
+        out = await self._llm.complete(_with_current_date(SUMMARIZE_SYSTEM), content, request_id)
         return AiNodeResponse(
             input_type="file",
             operation="document_qa",
@@ -287,7 +292,7 @@ class AiNodeRunner:
         batches = batch_pages(pages, self._settings.effective_pages_per_batch)
         if len(batches) == 1:
             content = pages_to_multimodal_content(intro, batches[0])
-            out = await self._llm.complete(SUMMARIZE_SYSTEM, content, request_id)
+            out = await self._llm.complete(_with_current_date(SUMMARIZE_SYSTEM), content, request_id)
             return out, len(pages), 1
 
         semaphore = asyncio.Semaphore(self._settings.max_concurrent_llm_calls)
@@ -299,7 +304,7 @@ class AiNodeRunner:
         )
         async with semaphore:
             seed_summary = await self._llm.complete(
-                SUMMARIZE_SYSTEM,
+                _with_current_date(SUMMARIZE_SYSTEM),
                 pages_to_multimodal_content(seed_prompt, batches[0]),
                 request_id,
             )
@@ -317,7 +322,7 @@ class AiNodeRunner:
             )
             async with semaphore:
                 part = await self._llm.complete(
-                    SUMMARIZE_SYSTEM,
+                    _with_current_date(SUMMARIZE_SYSTEM),
                     pages_to_multimodal_content(cont_prompt, batch),
                     request_id,
                 )
@@ -347,7 +352,7 @@ class AiNodeRunner:
             f"{sections}"
         )
         async with semaphore:
-            final_out = await self._llm.complete(SUMMARIZE_SYSTEM, final_prompt, request_id)
+            final_out = await self._llm.complete(_with_current_date(SUMMARIZE_SYSTEM), final_prompt, request_id)
         return final_out, len(pages), len(batches)
 
     async def _ocr_pages(
