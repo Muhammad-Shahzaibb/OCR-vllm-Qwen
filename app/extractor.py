@@ -13,7 +13,15 @@ from .llm_client import QwenVLClient
 from .merge import merge_extraction_results
 from .models import ExtractionResponse, ExtractionWarning
 from .pdf_processor import PageImage, batch_pages, render_pdf_to_images
-from .prompt_builder import SYSTEM_PROMPT, build_parallel_seed_context, build_text_extract_content, build_user_content
+from .prompt_builder import (
+    FREE_JSON_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
+    build_free_text_extract_content,
+    build_free_user_content,
+    build_parallel_seed_context,
+    build_text_extract_content,
+    build_user_content,
+)
 from .validators import validate_against_schema
 
 logger = logging.getLogger(__name__)
@@ -43,11 +51,12 @@ class Extractor:
     async def extract(
         self,
         pdf_bytes: bytes,
-        json_schema: dict[str, Any],
+        json_schema: dict[str, Any] | None,
         instructions: str,
     ) -> ExtractionResponse:
         request_id = str(uuid.uuid4())
-        _validate_schema_shape(json_schema)
+        if json_schema is not None:
+            _validate_schema_shape(json_schema)
 
         pages = render_pdf_to_images(pdf_bytes, self._settings)
         return await self._run_on_pages(pages, json_schema, instructions, request_id)
@@ -55,28 +64,36 @@ class Extractor:
     async def extract_from_pages(
         self,
         pages: list[PageImage],
-        json_schema: dict[str, Any],
+        json_schema: dict[str, Any] | None,
         instructions: str,
     ) -> ExtractionResponse:
         """Same extract pipeline, starting from already-rendered page images."""
         request_id = str(uuid.uuid4())
-        _validate_schema_shape(json_schema)
+        if json_schema is not None:
+            _validate_schema_shape(json_schema)
         return await self._run_on_pages(pages, json_schema, instructions, request_id)
 
     async def extract_from_text(
         self,
         source_text: str,
-        json_schema: dict[str, Any],
+        json_schema: dict[str, Any] | None,
         instructions: str,
     ) -> ExtractionResponse:
         """Same schema extract contract, text-only (uses the VL model as a text LLM)."""
         request_id = str(uuid.uuid4())
-        _validate_schema_shape(json_schema)
+        if json_schema is not None:
+            _validate_schema_shape(json_schema)
         warnings: list[ExtractionWarning] = []
-        content = build_text_extract_content(json_schema, instructions, source_text)
-        async with self._semaphore:
-            raw = await self._llm.extract_json(SYSTEM_PROMPT, content, json_schema, request_id)
-        parsed = _try_parse_json(raw)
+        if json_schema is not None:
+            content = build_text_extract_content(json_schema, instructions, source_text)
+            async with self._semaphore:
+                raw = await self._llm.extract_json(SYSTEM_PROMPT, content, json_schema, request_id)
+            parsed = _try_parse_json(raw)
+        else:
+            content = build_free_text_extract_content(instructions, source_text)
+            async with self._semaphore:
+                raw = await self._llm.complete(FREE_JSON_SYSTEM_PROMPT, content, request_id)
+            parsed = _try_parse_free_json(raw)
         if parsed is None:
             warnings.append(
                 ExtractionWarning(
@@ -85,9 +102,14 @@ class Extractor:
                 )
             )
             parsed = _empty_for_schema(json_schema)
-        merged, schema_valid, repair_attempts = await self._validate_and_repair(
-            parsed, json_schema, request_id, warnings
-        )
+        if json_schema is not None:
+            merged, schema_valid, repair_attempts = await self._validate_and_repair(
+                parsed, json_schema, request_id, warnings
+            )
+        else:
+            merged = parsed
+            schema_valid = not any(w.code == "JSON_PARSE_FAILED" for w in warnings)
+            repair_attempts = 0
         return ExtractionResponse(
             data=merged,
             schema_valid=schema_valid,
@@ -102,7 +124,7 @@ class Extractor:
     async def _run_on_pages(
         self,
         pages: list[PageImage],
-        json_schema: dict[str, Any],
+        json_schema: dict[str, Any] | None,
         instructions: str,
         request_id: str,
     ) -> ExtractionResponse:
@@ -138,9 +160,13 @@ class Extractor:
                 batches, json_schema, instructions, request_id, warnings
             )
 
-        merged, schema_valid, repair_attempts = await self._validate_and_repair(
-            merged, json_schema, request_id, warnings
-        )
+        if json_schema is not None:
+            merged, schema_valid, repair_attempts = await self._validate_and_repair(
+                merged, json_schema, request_id, warnings
+            )
+        else:
+            schema_valid = not any(w.code == "JSON_PARSE_FAILED" for w in warnings)
+            repair_attempts = 0
 
         return ExtractionResponse(
             data=merged,
@@ -156,7 +182,7 @@ class Extractor:
     async def _extract_seed_then_parallel(
         self,
         batches: list[list[PageImage]],
-        json_schema: dict[str, Any],
+        json_schema: dict[str, Any] | None,
         instructions: str,
         request_id: str,
         warnings: list[ExtractionWarning],
@@ -179,7 +205,7 @@ class Extractor:
             len(batches) - 1,
         )
 
-        frozen_context = build_parallel_seed_context(seed, json_schema)
+        frozen_context = build_parallel_seed_context(seed, json_schema or {})
 
         async def _one(idx: int, batch: list[PageImage]) -> tuple[int, Any]:
             result = await self._call_and_parse_batch(
@@ -210,7 +236,7 @@ class Extractor:
     async def _extract_sequential(
         self,
         batches: list[list[PageImage]],
-        json_schema: dict[str, Any],
+        json_schema: dict[str, Any] | None,
         instructions: str,
         request_id: str,
         warnings: list[ExtractionWarning],
@@ -242,7 +268,7 @@ class Extractor:
     async def _call_and_parse_batch(
         self,
         pages: list[PageImage],
-        json_schema: dict[str, Any],
+        json_schema: dict[str, Any] | None,
         instructions: str,
         request_id: str,
         is_continuation: bool,
@@ -250,10 +276,11 @@ class Extractor:
         batch_index: int,
         warnings: list[ExtractionWarning],
     ) -> Any:
+        parse_fn = _try_parse_json if json_schema is not None else _try_parse_free_json
         raw = await self._call_batch(
             pages, json_schema, instructions, request_id, is_continuation, partial_result
         )
-        parsed = _try_parse_json(raw)
+        parsed = parse_fn(raw)
         if parsed is not None:
             return parsed
 
@@ -266,7 +293,7 @@ class Extractor:
         raw = await self._call_batch(
             pages, json_schema, instructions, request_id, is_continuation, partial_result
         )
-        parsed = _try_parse_json(raw)
+        parsed = parse_fn(raw)
         if parsed is not None:
             return parsed
 
@@ -286,17 +313,23 @@ class Extractor:
     async def _call_batch(
         self,
         pages: list[PageImage],
-        json_schema: dict[str, Any],
+        json_schema: dict[str, Any] | None,
         instructions: str,
         request_id: str,
         is_continuation: bool,
         partial_result: Any | None,
     ) -> str:
-        content = build_user_content(
-            json_schema, instructions, pages, is_continuation, partial_result
+        if json_schema is not None:
+            content = build_user_content(
+                json_schema, instructions, pages, is_continuation, partial_result
+            )
+            async with self._semaphore:
+                return await self._llm.extract_json(SYSTEM_PROMPT, content, json_schema, request_id)
+        content = build_free_user_content(
+            instructions, pages, is_continuation, partial_result
         )
         async with self._semaphore:
-            return await self._llm.extract_json(SYSTEM_PROMPT, content, json_schema, request_id)
+            return await self._llm.complete(FREE_JSON_SYSTEM_PROMPT, content, request_id)
 
     async def _validate_and_repair(
         self,
@@ -369,13 +402,34 @@ def _validate_schema_shape(json_schema: dict[str, Any]) -> None:
         raise InvalidSchemaError("json_schema must be a non-empty JSON Schema object (dict).")
 
 
-def _empty_for_schema(json_schema: dict[str, Any]) -> Any:
+def _empty_for_schema(json_schema: dict[str, Any] | None) -> Any:
+    if not json_schema:
+        return {}
     root_type = json_schema.get("type")
     if root_type == "array" or (isinstance(root_type, list) and "array" in root_type):
         return []
     if root_type == "object" or (isinstance(root_type, list) and "object" in root_type):
         return {}
     return {}
+
+
+def _try_parse_free_json(raw: str) -> Any | None:
+    """Parse JSON from a schema-free LLM response (strips <think> tags, fences, or prose)."""
+    cleaned = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S).strip()
+    parsed = _try_parse_json(cleaned)
+    if parsed is not None:
+        return parsed
+    decoder = json.JSONDecoder()
+    for idx, ch in enumerate(cleaned):
+        if ch not in "{[":
+            continue
+        try:
+            value, _ = decoder.raw_decode(cleaned[idx:])
+            if isinstance(value, (dict, list)):
+                return value
+        except json.JSONDecodeError:
+            continue
+    return None
 
 
 def _try_parse_json(raw: str) -> Any | None:

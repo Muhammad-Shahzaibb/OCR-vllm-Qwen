@@ -42,6 +42,12 @@ CONCEPTS: dict[str, set[str]] = {
     "append": {"add", "row", "rows", "appends"},
     "fetch": {"get", "read", "email", "message", "inbox"},
     "get": {"get", "read", "email", "message"},
+    "retrieve": {"get", "read", "fetch", "query", "request", "records", "list"},
+    "update": {"update", "edit", "row", "rows", "status", "write", "change"},
+    "approval": {"approval", "approve", "person", "review", "decision"},
+    "classification": {"label", "category", "classify"},
+    "category": {"label", "category", "classify"},
+    "calculate": {"total", "count", "sum", "average", "compute", "code"},
     "inbox": {"email", "message", "get"},
     "attachment": {"file", "email", "message", "attachment"},
     "attach": {"file", "email", "message"},
@@ -106,8 +112,15 @@ def stems(wordset: set[str]) -> set[str]:
     return {_stem(w) for w in wordset}
 
 
+#: Splitter that keeps CamelCase boundaries: ``StatusCode`` → ``Status`` +
+#: ``Code``, so a condition on "status" can match a ``StatusCode`` output.
+_CAMEL_RE = re.compile(r"[A-Z]+(?![a-z])|[A-Z][a-z0-9]*|[a-z0-9]+")
+
+
 def words(text: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) > 2}
+    return {
+        w.lower() for w in _CAMEL_RE.findall(text or "") if len(w) > 2
+    }
 
 
 def expand(words_set: set[str]) -> set[str]:

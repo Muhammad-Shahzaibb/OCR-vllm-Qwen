@@ -267,3 +267,88 @@ def _continuation_context_lines(partial_result: Any, json_schema: dict[str, Any]
         json.dumps(partial_result, ensure_ascii=False, indent=2)[:2000],
         "```",
     ]
+
+
+FREE_JSON_SYSTEM_PROMPT = """You are a precise document data-extraction engine. You read document pages \
+(scanned or native, in English, Arabic, or a mix of both, including right-to-left text) and \
+extract structured data from them into clean, appropriate JSON.
+
+Rules:
+1. Output ONLY valid JSON (a JSON object `{...}` or JSON array `[...]` if appropriate). \
+No prose, no markdown code fences, no commentary before or after it.
+2. Infer clear, descriptive snake_case or camelCase keys that accurately represent the document's \
+structure (e.g. header fields, metadata, parties, totals, and line items/tables as arrays of objects), \
+unless the caller's instructions specify particular fields or structure.
+3. Never invent, guess, or hallucinate values that are not actually visible in the document.
+4. Preserve the original script and language of extracted text (Arabic stays Arabic, English stays \
+English) unless the caller's instructions explicitly say to translate or normalize it.
+5. For numbers, strip thousands separators but keep the decimal value as printed.
+6. Extract every row/value visible on the pages in THIS request, in document order. Skip repeated \
+table headers/footers.
+7. On continuation / parallel page batches: reuse the same JSON key names established in the earlier \
+context and return ONLY newly found values from the pages shown now. Do NOT re-emit rows already \
+covered by earlier context — the caller merges batches itself."""
+
+
+def build_free_user_content(
+    instructions: str,
+    pages: list[PageImage],
+    is_continuation: bool,
+    partial_result: Any | None,
+) -> list[dict[str, Any]]:
+    """Builds multimodal chat content for schema-free JSON extraction."""
+    page_nums = ", ".join(str(p.page_number) for p in pages)
+    intro = (
+        f"You are extracting structured JSON from pages [{page_nums}] of a multi-page document. "
+        "Other page groups are handled in separate calls. "
+        "Reuse the same JSON keys as the earlier context and return ONLY data newly visible on these pages."
+        if is_continuation
+        else f"You are extracting structured JSON from the following document page(s): [{page_nums}]."
+    )
+
+    text_parts = [
+        intro,
+        "",
+        "### Extraction instructions from the caller",
+        instructions.strip()
+        or "(none provided — extract all key information, fields, and tables into an appropriate JSON structure.)",
+    ]
+
+    if is_continuation and partial_result not in (None, {}, []):
+        text_parts += [
+            "",
+            "### Context from earlier pages (reuse these keys; do NOT re-emit already extracted rows)",
+            *_continuation_context_lines(partial_result, {}),
+        ]
+
+    text_parts += ["", "### Pages"]
+
+    content: list[dict[str, Any]] = [{"type": "text", "text": "\n".join(text_parts)}]
+    for p in pages:
+        mime = getattr(p, "mime", None) or "image/png"
+        content.append({"type": "text", "text": f"--- Page {p.page_number} ---"})
+        content.append(
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:{mime};base64,{p.b64_png}"},
+            }
+        )
+    return content
+
+
+def build_free_text_extract_content(
+    instructions: str,
+    source_text: str,
+) -> list[dict[str, Any]]:
+    """Schema-free JSON extraction contract for text-only inputs (no page images)."""
+    text = (
+        "You are extracting structured data from the text below into clean, appropriate JSON (no images).\n\n"
+        "### Extraction instructions from the caller\n"
+        + (
+            instructions.strip()
+            or "(none provided — extract all key information, fields, and tables into an appropriate JSON structure.)"
+        )
+        + "\n\n### Source text\n"
+        + source_text
+    )
+    return [{"type": "text", "text": text}]

@@ -1,0 +1,96 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-11-30T09:00:00.000Z",
+  "name": "Monthly Spreadsheet Export",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "month-close-trigger",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "name": "Run at month end",
+      "note": "The cron expression uses L for the last calendar day of each month. Set the scenario timezone to the time you want the export sent.",
+      "config": {
+        "pollMode": "Custom (Cron)",
+        "cron": "59 23 L * *"
+      }
+    },
+    {
+      "key": "read-completed-import",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "name": "Read completed-import records",
+      "note": "Connect Google Sheets and set Spreadsheet ID. The tab name must exactly match Completed Import. Limit 0 reads all rows.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Completed Import",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "0",
+        "returnRows": "First rows"
+      }
+    },
+    {
+      "key": "convert-import-to-csv",
+      "nodeTypeId": "transform.convert-to-file",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "name": "Create monthly CSV",
+      "config": {
+        "operation": "Convert to CSV",
+        "fileName": "completed-import",
+        "columns": [],
+        "options": [],
+        "outputField": "data"
+      }
+    },
+    {
+      "key": "email-import-csv",
+      "nodeTypeId": "gmail.send-message",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "name": "Email CSV to the data owner",
+      "note": "Set To to the data owner's address and connect Gmail. The next step only runs after this email succeeds.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "",
+        "subject": "Monthly completed-import export",
+        "emailType": "Text",
+        "message": "Attached is the monthly CSV export from the Completed Import tab.",
+        "options": [],
+        "attachmentFields": "data"
+      }
+    },
+    {
+      "key": "delete-completed-import-tab",
+      "nodeTypeId": "google-sheets.delete-sheet",
+      "position": 4,
+      "x": 1360,
+      "y": 120,
+      "name": "Delete the temporary tab after sending",
+      "note": "Destructive: deletes only the Completed Import tab and keeps the spreadsheet file and other tabs. Confirm the tab is temporary and the spreadsheet has at least one other tab before publishing.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Completed Import"
+      }
+    }
+  ],
+  "edges": [
+    { "from": "month-close-trigger", "to": "read-completed-import", "kind": "MAIN", "conditions": null },
+    { "from": "read-completed-import", "to": "convert-import-to-csv", "kind": "MAIN", "conditions": null },
+    { "from": "convert-import-to-csv", "to": "email-import-csv", "kind": "MAIN", "conditions": null },
+    { "from": "email-import-csv", "to": "delete-completed-import-tab", "kind": "MAIN", "conditions": null }
+  ]
+}

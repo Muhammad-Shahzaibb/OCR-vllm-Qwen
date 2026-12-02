@@ -46,7 +46,7 @@ from ..schemas import (
 )
 from . import capabilities as caps
 from .configurator import _SECRET_INPUTS, parse_options
-from .matching import concept_match, intent_score, match_operation, plan_intent
+from .matching import STOPWORDS, concept_match, intent_score, match_operation, plan_intent
 from .planner import repair_plan
 
 logger = logging.getLogger(__name__)
@@ -244,6 +244,7 @@ def _resolve_step(
     requested: str | None = None,
 ) -> tuple[dict[str, Any] | None, ResolutionChoice | None, str]:
     probe = _probe(step, analysis)
+    primary_probe = _probe(step, analysis, primary=True)
     if not probe:
         return None, None, "the step carries no describable intent"
     known_apps = known_apps or set()
@@ -261,7 +262,10 @@ def _resolve_step(
             if type_id not in reject_reasons:
                 reject_reasons[type_id] = reason
             continue
-        lex = min(1.0, intent_score(probe, entry))
+        lex = min(
+            1.0,
+            max(intent_score(probe, entry), intent_score(primary_probe, entry)),
+        )
         if best_rejected is None or lex > best_rejected[0]:
             best_rejected = (lex, entry)
         if lex < gate:
@@ -326,19 +330,29 @@ def _app_tokens(value: Any) -> set[str]:
     return {token for token in re.split(r"[^a-z0-9]+", text) if len(token) >= 3}
 
 
-def _probe(step: AbstractStep, analysis: AnalyzedRequirements) -> set[str]:
-    parts: list[Any] = [step.intent, step.operation or "", *step.requires, *step.produces]
-    # The requirements the step claims to cover are the ground truth of *what*
-    # it must do — a vague step intent must not lose them.
-    for ref in step.requirement_refs:
-        req = _requirement(analysis, ref)
-        if req is None:
-            continue
-        parts += [
-            getattr(req, "description", "") or "",
-            getattr(req, "target_app", "") or "",
-            getattr(req, "source_app", "") or "",
-        ]
+def _probe(step: AbstractStep, analysis: AnalyzedRequirements, *, primary: bool = False) -> set[str]:
+    """Intent words for lexical scoring.
+
+    ``primary=True`` keeps only the step's own statement (intent + its
+    condition/trigger text).  The full probe adds the operation axis, the data
+    dependencies and the covered requirement descriptions — useful extra
+    evidence, but it *dilutes* the score of a clearly-worded intent, so the
+    resolver scores a candidate with the better of the two.
+    """
+    parts: list[Any] = [step.intent]
+    if not primary:
+        parts += [step.operation or "", *step.requires, *step.produces]
+        # The requirements the step claims to cover are the ground truth of *what*
+        # it must do — a vague step intent must not lose them.
+        for ref in step.requirement_refs:
+            req = _requirement(analysis, ref)
+            if req is None:
+                continue
+            parts += [
+                getattr(req, "description", "") or "",
+                getattr(req, "target_app", "") or "",
+                getattr(req, "source_app", "") or "",
+            ]
     if step.kind == "condition" and step.condition is not None:
         parts += [
             step.condition.description,
@@ -358,6 +372,62 @@ def _requirement(analysis: AnalyzedRequirements, ref: str) -> Any | None:
             if getattr(req, "id", "") == ref:
                 return req
     return None
+
+
+_TOKEN_SPAN = re.compile(r"[A-Za-z][A-Za-z0-9']*")
+
+#: Verbs that demand a *new* object.  The object's head noun is then checked
+#: against the candidate's own description: a node that says the object
+#: "already exists" (or updates an "existing" one) cannot satisfy an intent
+#: that asks to create it.
+_CREATE_VERBS = frozenset({"create", "make", "generate", "build"})
+
+#: Words that end the created object's noun phrase ("create a spreadsheet
+#: **to hold** the report" → the object is "spreadsheet", not the whole rest).
+_OBJECT_STOP = frozenset({
+    "in", "into", "for", "to", "with", "from", "and", "or", "that", "which",
+    "inside", "of", "on", "at", "by", "after", "before", "until", "while",
+    "so", "then", "where", "whose", "per", "as", "via", "using", "because",
+})
+
+_ARTICLES_NEW = frozenset({"a", "an", "the", "new"})
+
+
+def _head_action(intent: str) -> str:
+    """The content word the step opens with — the action it asks for.
+
+    "Add the calculated metrics …" opens with *add*; a node whose own title
+    contains that verb ("Add a row") advertises exactly this action, while one
+    titled "Create a sheet in a spreadsheet" offers a different one.
+    """
+    for raw in _TOKEN_SPAN.findall(intent or ""):
+        word = raw.lower()
+        if len(word) < 3 or word in STOPWORDS:
+            continue
+        stemmed = caps.stemmed_words(word)
+        return next(iter(stemmed)) if stemmed else ""
+    return ""
+
+
+def _created_object(intent: str) -> str:
+    """Head noun of the first create-verb clause ("create a new spreadsheet"
+    → "spreadsheet"), articles and the word "new" skipped; "" when the intent
+    contains no creation demand."""
+    words = [w.lower() for w in _TOKEN_SPAN.findall(intent or "")]
+    for i, word in enumerate(words):
+        if word not in _CREATE_VERBS:
+            continue
+        object_words: list[str] = []
+        for following in words[i + 1:]:
+            if following in _OBJECT_STOP:
+                break
+            if following in _ARTICLES_NEW:
+                continue
+            object_words.append(following)
+        if object_words:
+            return object_words[-1]  # the noun-phrase head
+        return ""
+    return ""
 
 
 def _hard_filters(
@@ -384,6 +454,27 @@ def _hard_filters(
             return True, "a branching node cannot serve a plain action step"
         if entry.get("joins"):
             return True, "a join node cannot serve a plain action step"
+        # creation intent vs. a node that presupposes the object already
+        # exists: "Create a new Google spreadsheet" cannot be served by the
+        # node whose own description says it works on "a spreadsheet that
+        # already exists" (and "create a new row" is not "an existing row").
+        created = _created_object(step.intent or "")
+        if created:
+            evidence = " ".join(
+                str(entry.get(k) or "")
+                for k in ("name", "description", "summary")
+            )
+            noun = re.escape(created)
+            contradiction = (
+                rf"\b{noun} that already exists\b|\bexisting {noun}\b"
+                rf"|\b{noun} already exists\b"
+            )
+            if re.search(contradiction, evidence, re.IGNORECASE):
+                return (
+                    True,
+                    f"the step creates '{created}' but this node only works with "
+                    f"one that already exists",
+                )
 
     # operation axis: a node that HAS one must be able to perform the operation
     if step.operation:
@@ -393,9 +484,10 @@ def _hard_filters(
 
     # capability axis: every operation the step requires must be performable by
     # this node — a missing capability is never papered over with a vaguely
-    # related node.
+    # related node.  The node's ops are closed under the generalisation table
+    # (a sheet read *is* a data retrieval).
     if required_ops:
-        node_ops = caps.cached_node_operations(entry)
+        node_ops = caps.implied_operations(caps.cached_node_operations(entry))
         if not (set(required_ops) & set(node_ops)):
             missing = ", ".join(sorted(set(required_ops) - set(node_ops)))
             return True, f"does not perform [{missing}]"
@@ -458,11 +550,25 @@ def _rank(
             score += 0.10
             reasons.append(f"operation '{step.operation}'")
 
+    # The action the step opens with, echoed in the candidate's own title:
+    # "Add the calculated metrics …" wants the node *titled* "Add a row", not
+    # the one that creates an empty tab.  Matched against the name and the id's
+    # capability part only — not the app prefix or the description, where
+    # "Adds a new sheet" would blur the two.
+    head = _head_action(getattr(step, "intent", "") or "")
+    if head and head in caps.stemmed_words(
+        f"{entry.get('name') or ''} {type_id.rsplit('.', 1)[-1]}"
+    ):
+        score += 0.12
+        reasons.append(f"title offers '{head}'")
+
     # A candidate that can do *everything* the step asks for beats one that
     # merely intersects it (an "extract and email" step must not land on a
     # node that only emails).
     if required_ops:
-        if required_ops <= set(caps.cached_node_operations(entry)):
+        if required_ops <= set(
+            caps.implied_operations(caps.cached_node_operations(entry))
+        ):
             score += 0.10
             reasons.append("performs every required operation")
 
@@ -566,7 +672,7 @@ def _apply_conditions(
             continue  # e.g. router: route rules format is undocumented — no preset
 
         cond = step.condition
-        source_id = _condition_source(step, abstract, non_condition_ids)
+        source_id = _condition_source(step, abstract, non_condition_ids, catalog, resolved)
         if source_id is None:
             line = (
                 f"Condition '{(cond.description or step.intent)[:80]}' has no resolved "
@@ -601,7 +707,11 @@ def _apply_conditions(
 
         # Typed operand selection: never the first declared output, never an
         # output whose type cannot be evaluated with this operator.
-        path, basis = _select_condition_path(source_entry, outputs, cond, operator, value)
+        source_operation = (source_node.preset_config or {}).get("operation")
+        path, basis = _select_condition_path(
+            source_entry, outputs, cond, operator, value,
+            operation=str(source_operation) if source_operation else None,
+        )
         if path is None:
             line = (
                 f"Condition '{(cond.description or step.intent)[:80]}' tests "
@@ -633,28 +743,61 @@ def _apply_conditions(
 
 
 def _condition_source(
-    step: AbstractStep, abstract: AbstractPlan, candidate_ids: set[str]
+    step: AbstractStep,
+    abstract: AbstractPlan,
+    candidate_ids: set[str],
+    catalog: NodeCatalogManager,
+    resolved: dict[str, PlanNode],
 ) -> str | None:
-    """The tested step: explicit source, else the nearest resolved dependency."""
+    """The tested step: explicit source, else the nearest resolved dependency.
+
+    A source that declares no outputs can only be crossed when it *passes its
+    items through* (a filter, a field edit) — then the tested value genuinely
+    comes from further upstream.  A node that produces new data of its own (an
+    API call) is never crossed: testing its upstream would silently evaluate
+    the wrong value.
+    """
     cond = step.condition
     seen: set[str] = set()
     queue: list[str] = []
     if cond is not None and cond.source_step:
         queue.append(cond.source_step)
     queue.extend(step.depends_on)
+
+    def _enqueue(current: str) -> None:
+        upstream = abstract.step(current)
+        if upstream is None:
+            return
+        if upstream.condition is not None and upstream.condition.source_step:
+            queue.append(upstream.condition.source_step)
+        queue.extend(upstream.depends_on)
+
     while queue:
         current = queue.pop(0)
         if current in seen:
             continue
         seen.add(current)
         if current in candidate_ids:
+            node = resolved.get(current)
+            node_type = node.node_type_id if node is not None else None
+            if node_type and catalog.output_paths(node_type):
+                return current
+            if node is not None and _passes_items_through(catalog.get(node_type) or {}):
+                _enqueue(current)
+                continue
             return current
-        upstream = abstract.step(current)
-        if upstream is not None:
-            if upstream.condition is not None and upstream.condition.source_step:
-                queue.append(upstream.condition.source_step)
-            queue.extend(upstream.depends_on)
+        _enqueue(current)
     return None
+
+
+def _passes_items_through(entry: dict[str, Any]) -> bool:
+    """Does this node forward its incoming items unchanged (catalog evidence)?"""
+    if not isinstance(entry, dict):
+        return False
+    for spec in entry.get("inputs") or []:
+        if isinstance(spec, dict) and spec.get("kind") == "conditions":
+            return True  # filter / if: the tested items flow through
+    return str(entry.get("nodeTypeId") or "") == "transform.edit-fields"
 
 
 def _map_operator(raw: str | None) -> str:
@@ -664,25 +807,90 @@ def _map_operator(raw: str | None) -> str:
     return _OPERATOR_MAP.get(text.lower(), text)
 
 
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _sample_leaves(entry: dict[str, Any], container: str) -> list[str]:
+    """Leaf keys the catalog's own ``sampleOutput`` shows under ``container``.
+
+    These are the only sub-paths the catalog proves exist inside a structured
+    output (``Intelligence.Result.invoice_no`` …).
+    """
+    sample = entry.get("sampleOutput")
+    if not isinstance(sample, dict) or not container:
+        return []
+    current: Any = sample
+    for part in container.split("."):
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        else:
+            return []
+    out: list[str] = []
+
+    def walk(value: Any, prefix: str) -> None:
+        if isinstance(value, dict):
+            for key, nested in value.items():
+                walk(nested, f"{prefix}.{key}" if prefix else str(key))
+        elif prefix:
+            out.append(prefix)
+
+    walk(current, "")
+    return out
+
+
+def _is_classification_field(field: str) -> bool:
+    lowered = field.lower()
+    return any(marker in lowered for marker in ("classif", "categor", "label"))
+
+
+def _classify_container(entry: dict[str, Any], outputs: list[str]) -> str | None:
+    """The structured output that holds an operation's result payload.
+
+    The Classify contract's keys (``label``/``confidence``/``reason``) live
+    under it, so a branch rule must reference ``<container>.label`` — a bare
+    ``label`` is not a declared output path and ``UNKNOWN_OUTPUT_PATH`` is
+    raised for it (the reference exports write ``Intelligence.Result.label``).
+    """
+    structured = [
+        path for path in outputs
+        if caps.output_type(entry, path) in caps.STRUCTURED_TYPES
+    ]
+    if not structured:
+        return None
+    ranked = sorted(
+        structured,
+        key=lambda path: (concept_match("result", path), -outputs.index(path)),
+        reverse=True,
+    )
+    best = ranked[0]
+    return best if concept_match("result", best) >= 0.45 else structured[0]
+
+
 def _select_condition_path(
     entry: dict[str, Any],
     outputs: list[str],
     cond: AbstractCondition,
     operator: str,
     value: str,
+    *,
+    operation: str | None = None,
 ) -> tuple[str | None, str]:
     """Pick the output a branch rule may legally test — or ``None``.
 
-    Three deterministic tiers, and **no first-output fallback**:
+    Deterministic tiers, and **no invented keys**:
 
-    1. a path whose concept matches what the condition says it tests *and*
-       whose type the operator can evaluate;
-    2. a *sub-path* of a structured output — the requirement names the value
-       ("amount"), the catalog names the container ("Form"), giving the
-       ``Form.amount`` convention the reference exports use;
-    3. failing that, any type-compatible path (the operator's own type is the
-       contract: numeric tests need a number, boolean tests a boolean,
-       classification tests a text value).
+    0. the source runs ``Classify`` — the platform's classify contract returns
+       ``{"label", "confidence", "reason"}``, so a classification test belongs
+       on ``<result container>.label`` (the container-prefixed path the
+       validator accepts; never a free-text field name appended to the
+       container, and never a bare ``label``, which is not declared);
+    1. a declared path whose concept matches what the condition says it tests
+       *and* whose type the operator can evaluate;
+    2. a *grounded* sub-path: a leaf the catalog's own ``sampleOutput`` shows,
+       or — for a row-shaped output keyed by the sheet's own headers — a
+       single identifier the request itself names;
+    3. failing that, a type-compatible declared path (any when the condition
+       names no field, concept-matched otherwise).
 
     When nothing is compatible the condition stays unconfigured and is
     reported — an untestable rule must never be silently wired to whatever
@@ -691,17 +899,40 @@ def _select_condition_path(
     types = {path: caps.output_type(entry, path) for path in outputs}
     field = (cond.field or "").strip()
 
+    # --- tier 0: the Classify result contract ---------------------------- #
+    if operation == "Classify":
+        # The contract's keys live *under* the node's structured result
+        # output; a bare "label" is not a declared path and the validator
+        # rejects it (the reference exports write Intelligence.Result.label).
+        container = _classify_container(entry, outputs)
+        if (
+            container
+            and _is_classification_field(field)
+            and caps.operand_problem(caps.TEXT, operator, value) is None
+        ):
+            return (
+                f"{container}.label",
+                "the Classify result's 'label' (the platform's classify contract)",
+            )
+        if container:
+            for leaf in ("confidence", "reason"):
+                sub = f"{container}.{leaf}"
+                leaf_type = caps.output_type(entry, sub)
+                if (
+                    concept_match(field, leaf) >= 0.45
+                    and caps.operand_problem(leaf_type, operator, value) is None
+                ):
+                    return (
+                        sub,
+                        f"matched '{field}' in the Classify result ({leaf_type})",
+                    )
+
     ranked = sorted(((concept_match(field, path), path) for path in outputs), reverse=True)
     for score, path in ranked:
         if score >= 0.45 and caps.operand_problem(types[path], operator, value) is None:
             return path, f"matched '{field}' ({types[path]}, concept {score:.2f})"
 
-    # A field *inside* a structured output: the requirement names the value
-    # ("amount"), the catalog names the container ("Form") — together they are
-    # the sub-path convention the reference exports use
-    # (``{{node:triage/Intelligence.Result.priority}}``).  The sub-path's own
-    # type is usually undeclared (UNKNOWN), so operand rules only block it when
-    # the container itself is what would be compared.
+    # --- tier 2: grounded sub-paths only --------------------------------- #
     if field and "{{" not in field and "/" not in field:
         containers = sorted(
             (p for p in outputs if types[p] in caps.STRUCTURED_TYPES),
@@ -709,24 +940,60 @@ def _select_condition_path(
             reverse=True,
         )
         for container in containers:
-            if field == container or field.startswith(container + "."):
-                sub = field
-            else:
+            # (a) leaves the catalog's sampleOutput proves exist
+            best_leaf, best_score = None, 0.0
+            for leaf in _sample_leaves(entry, container):
+                sub = f"{container}.{leaf}"
+                score = max(concept_match(field, leaf), concept_match(field, sub))
+                if score > best_score:
+                    best_leaf, best_score = leaf, score
+            if best_leaf is not None and best_score >= 0.45:
+                sub = f"{container}.{best_leaf}"
+                sub_type = types.get(sub) or caps.output_type(entry, sub)
+                if caps.operand_problem(sub_type, operator, value) is None:
+                    return (
+                        sub,
+                        f"matched '{field}' in the sample of '{container}' "
+                        f"(concept {best_score:.2f})",
+                    )
+            # (b) a mapping whose keys are data- or configuration-defined:
+            # the sheet's own header names, the extraction schema's fields, a
+            # form's own answers.  The *requirement* names the key (that is the
+            # ``{{node:x/Container.key}}`` convention the reference exports
+            # use); free-text field names are still rejected by the identifier
+            # rule, so no sentence ever becomes a path.
+            description = " ".join(
+                str(o.get("description") or "")
+                for o in entry.get("outputs") or []
+                if isinstance(o, dict) and str(o.get("path") or "") == container
+            ).lower()
+            keys_are_data_defined = bool(_sample_leaves(entry, container)) or any(
+                marker in description for marker in ("keyed", "header", "the row")
+            )
+            if _IDENTIFIER_RE.match(field) and keys_are_data_defined:
                 sub = f"{container}.{field}"
-            sub_type = types.get(sub) or caps.output_type(entry, sub)
-            if caps.operand_problem(sub_type, operator, value) is None:
-                return sub, f"'{field}' inside the {types[container]} output '{container}'"
+                sub_type = types.get(sub) or caps.output_type(entry, sub)
+                if caps.operand_problem(sub_type, operator, value) is None:
+                    return (
+                        sub,
+                        f"'{field}' is a key of the row-shaped output '{container}'",
+                    )
 
+    # --- tier 3: declared, type-compatible, concept-plausible ------------ #
     compatible = [
         path for path in outputs
         if caps.operand_problem(types[path], operator, value) is None
     ]
-    if compatible:
-        best = max(
-            compatible,
-            key=lambda path: (concept_match(field, path), -outputs.index(path)),
-        )
-        return best, f"type-compatible {types[best]} output for '{operator}'"
+    if not field:
+        if compatible:
+            best = max(compatible, key=lambda path: -outputs.index(path))
+            return best, f"type-compatible {types[best]} output for '{operator}'"
+        return None, ""
+    for score, path in sorted(
+        ((concept_match(field, path), path) for path in compatible), reverse=True
+    ):
+        if score >= 0.35:
+            return path, f"matched '{field}' ({types[path]}, concept {score:.2f})"
     return None, ""
 
 

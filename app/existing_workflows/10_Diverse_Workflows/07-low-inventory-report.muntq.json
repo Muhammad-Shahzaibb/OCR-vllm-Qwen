@@ -1,0 +1,99 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-11-30T09:00:00.000Z",
+  "name": "Low Inventory Report",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "morning-trigger",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "name": "Check inventory every morning",
+      "config": {
+        "pollMode": "Every Day",
+        "pollHour": "8",
+        "pollMinute": "0"
+      }
+    },
+    {
+      "key": "fetch-inventory",
+      "nodeTypeId": "http.api-request",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "name": "Fetch all inventory pages",
+      "note": "Uses the local development mock API at http://127.0.0.1:4000/api/v1/demo/inventory/products. For local testing only, the worker must allow private networks. The mock returns OData v4 pages with SKU, Product, and Quantity; pagination is capped at 50 pages.",
+      "config": {
+        "authType": "None",
+        "url": "http://127.0.0.1:4000/api/v1/demo/inventory/products",
+        "method": "GET",
+        "bodyMode": "Key / Value",
+        "timeoutSeconds": "30",
+        "pagination": "Follow next link",
+        "maxPages": "50",
+        "queryRows": [],
+        "headers": [],
+        "options": []
+      }
+    },
+    {
+      "key": "filter-low-inventory",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "name": "Keep products below 10 units",
+      "note": "Change the field names in this code if the inventory API uses a different response schema.",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const lowStock = [];\n\nfor (const item of $input.all()) {\n  const record = item.json;\n  const quantity = Number(String(record.Quantity ?? '').replace(/,/g, ''));\n  if (!Number.isFinite(quantity)) throw new Error('Every inventory record must have a numeric Quantity.');\n  if (quantity < 10) {\n    lowStock.push({\n      json: {\n        SKU: String(record.SKU ?? ''),\n        Product: String(record.Product ?? ''),\n        Quantity: quantity\n      }\n    });\n  }\n}\n\nif (lowStock.length === 0 && $input.all().length > 0) {\n  return [{ json: { SKU: '', Product: 'No low-stock products found', Quantity: '' } }];\n}\nreturn lowStock;"
+      }
+    },
+    {
+      "key": "make-inventory-csv",
+      "nodeTypeId": "transform.convert-to-file",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "name": "Create low inventory CSV",
+      "config": {
+        "operation": "Convert to CSV",
+        "fileName": "low-inventory",
+        "columns": [
+          ["SKU", "SKU"],
+          ["Product", "Product"],
+          ["Quantity", "Quantity"]
+        ],
+        "options": [],
+        "outputField": "data"
+      }
+    },
+    {
+      "key": "email-inventory-csv",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1360,
+      "y": 120,
+      "name": "Email CSV to purchasing",
+      "note": "Set To to the purchasing team's address and connect Gmail.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "",
+        "subject": "Daily low inventory report",
+        "emailType": "Text",
+        "message": "Attached is today's low inventory report. Review products with fewer than 10 units.",
+        "options": [],
+        "attachmentFields": "data"
+      }
+    }
+  ],
+  "edges": [
+    { "from": "morning-trigger", "to": "fetch-inventory", "kind": "MAIN", "conditions": null },
+    { "from": "fetch-inventory", "to": "filter-low-inventory", "kind": "MAIN", "conditions": null },
+    { "from": "filter-low-inventory", "to": "make-inventory-csv", "kind": "MAIN", "conditions": null },
+    { "from": "make-inventory-csv", "to": "email-inventory-csv", "kind": "MAIN", "conditions": null }
+  ]
+}

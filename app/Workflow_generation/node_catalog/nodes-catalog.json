@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-11-18T13:28:13.584Z",
+  "generatedAt": "2026-11-30T12:54:19.933Z",
   "source": "packages/nodes registry — regenerate with node scripts/dump-node-catalog.mjs",
   "appCount": 16,
-  "nodeCount": 46,
-  "activeNodeCount": 37,
+  "nodeCount": 48,
+  "activeNodeCount": 39,
   "retiredNodeCount": 9,
   "apps": [
     {
@@ -89,7 +89,7 @@
     {
       "id": "gmail",
       "name": "Gmail",
-      "tagline": "Starts a scenario on new Gmail messages, and sends mail",
+      "tagline": "Searches Gmail, sends mail, and starts scenarios on new messages",
       "category": "comms",
       "categoryLabel": "Communication",
       "requiresConnection": true
@@ -3754,6 +3754,249 @@
       }
     },
     {
+      "nodeTypeId": "gmail.get-email",
+      "appId": "gmail",
+      "appName": "Gmail",
+      "category": "comms",
+      "name": "Get emails",
+      "description": "Searches Gmail or retrieves a specific message by ID.",
+      "summary": "Searches Gmail messages or retrieves one by ID.",
+      "body": "Use Search to find messages by label, sender, subject, read status, received date, or Gmail search syntax. Use By ID when an earlier Gmail step provides a message ID.",
+      "runMessage": "Retrieving Gmail messages…",
+      "isTrigger": false,
+      "retired": false,
+      "implemented": true,
+      "credentialType": "google-oauth",
+      "credentialOptional": false,
+      "managedService": null,
+      "publicAddress": null,
+      "itemIdentity": [],
+      "poll": null,
+      "joins": false,
+      "branching": null,
+      "wizard": {
+        "role": "read",
+        "prompt": "Search Gmail messages",
+        "order": 3
+      },
+      "inputs": [
+        {
+          "key": "target",
+          "label": "Message target",
+          "kind": "segmented",
+          "required": true,
+          "secret": false,
+          "defaultValue": "Search",
+          "options": "Search · By ID",
+          "hint": null,
+          "description": "Search lists matching messages; By ID retrieves one exact message."
+        },
+        {
+          "key": "labels",
+          "label": "Labels",
+          "kind": "multiSelect",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": "",
+          "hint": "Blank searches the mailbox. Select labels to narrow the results.",
+          "description": "Blank searches the mailbox. Selected labels narrow the search."
+        },
+        {
+          "key": "sender",
+          "label": "Sender",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": null,
+          "description": "Matches the sender using Gmail search."
+        },
+        {
+          "key": "subject",
+          "label": "Subject",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": null,
+          "description": "Matches words in the subject using Gmail search."
+        },
+        {
+          "key": "search",
+          "label": "Search",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": "Optional Gmail search syntax, combined with the filters above.",
+          "description": "Gmail search operators such as after:, before:, has:attachment, or from:."
+        },
+        {
+          "key": "readStatus",
+          "label": "Read status",
+          "kind": "select",
+          "required": true,
+          "secret": false,
+          "defaultValue": "Unread and read emails",
+          "options": "Unread and read emails · Unread emails only · Read emails only",
+          "hint": null,
+          "description": "Choose unread, read, or both."
+        },
+        {
+          "key": "hasAttachment",
+          "label": "Only messages with attachments",
+          "kind": "checkbox",
+          "required": false,
+          "secret": false,
+          "defaultValue": false,
+          "options": null,
+          "hint": null,
+          "description": "Only return messages that have attachments."
+        },
+        {
+          "key": "receivedAfter",
+          "label": "Received after",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": null,
+          "description": "Only return messages received on or after this date."
+        },
+        {
+          "key": "receivedBefore",
+          "label": "Received before",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": null,
+          "description": "Only return messages received on or before this date."
+        },
+        {
+          "key": "includeSpamTrash",
+          "label": "Include Spam and Trash",
+          "kind": "checkbox",
+          "required": false,
+          "secret": false,
+          "defaultValue": false,
+          "options": null,
+          "hint": null,
+          "description": "Include messages from Spam and Trash in the search."
+        },
+        {
+          "key": "returnAll",
+          "label": "Return all matching emails",
+          "kind": "checkbox",
+          "required": false,
+          "secret": false,
+          "defaultValue": false,
+          "options": null,
+          "hint": "Fetches additional pages, up to 500 matching emails.",
+          "description": "When on, follows Gmail page tokens and returns up to 500 matching messages."
+        },
+        {
+          "key": "limit",
+          "label": "Maximum emails",
+          "kind": "text",
+          "required": true,
+          "secret": false,
+          "defaultValue": "25",
+          "options": null,
+          "hint": "The newest matching emails, up to 500.",
+          "description": "Maximum number of matching messages to return, from 1 to 500."
+        },
+        {
+          "key": "downloadAttachments",
+          "label": "Download Attachments",
+          "kind": "checkbox",
+          "required": false,
+          "secret": false,
+          "defaultValue": false,
+          "options": null,
+          "hint": null,
+          "description": "Fetches attachment bytes and stores them as attachment_1, attachment_2, and so on. When off, only the attachment count is returned."
+        },
+        {
+          "key": "messageId",
+          "label": "Message ID",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": "Map a Gmail message ID from an earlier step. Leave blank to use Message.Id from the incoming item.",
+          "description": "Map a Gmail message ID from an earlier step. If blank, the node reads Message.Id from each incoming item."
+        }
+      ],
+      "outputs": [
+        {
+          "path": "Message.Id",
+          "description": "Gmail message id."
+        },
+        {
+          "path": "Message.ThreadId",
+          "description": "Thread the message belongs to."
+        },
+        {
+          "path": "Message.From",
+          "description": "Sender header."
+        },
+        {
+          "path": "Message.To",
+          "description": "Recipient header."
+        },
+        {
+          "path": "Message.Subject",
+          "description": "Subject line."
+        },
+        {
+          "path": "Message.Date",
+          "description": "Date header."
+        },
+        {
+          "path": "Message.Snippet",
+          "description": "Short Gmail preview."
+        },
+        {
+          "path": "Message.Body",
+          "description": "Decoded message body, plain text when available."
+        },
+        {
+          "path": "Message.Labels",
+          "description": "Labels carried by the message."
+        },
+        {
+          "path": "Message.Attachments",
+          "description": "Number of attachments; downloaded files are in the item binary data."
+        }
+      ],
+      "outputNote": "Downstream maps as {{N.Message.Id}} where N is this step's 1-based position.",
+      "sampleOutput": {
+        "Message": {
+          "Id": "18f2c9a1b7",
+          "ThreadId": "18f2c9a1b7",
+          "From": "billing@example.com",
+          "To": "accounts@example.com",
+          "Subject": "Invoice INV-2291",
+          "Date": "Thu, 26 Nov 2026 10:00:00 +0000",
+          "Snippet": "Please find the invoice attached.",
+          "Body": "Please find the invoice attached.",
+          "Labels": [
+            "INBOX",
+            "UNREAD"
+          ],
+          "Attachments": 1
+        }
+      }
+    },
+    {
       "nodeTypeId": "gmail.send-message",
       "appId": "gmail",
       "appName": "Gmail",
@@ -3941,9 +4184,9 @@
       "appName": "Microsoft Outlook",
       "category": "comms",
       "name": "Get an email",
-      "description": "Fetches emails from inbox by list or ID.",
-      "summary": "Fetches emails from an inbox by list or ID.",
-      "body": "The usual trigger for document flows: it picks up messages and, with attachments enabled, hands the files to Document AI.",
+      "description": "Searches Outlook emails or fetches one by ID.",
+      "summary": "Searches Outlook emails or fetches one by ID.",
+      "body": "Searches one or more Outlook folders with filters and pagination, or fetches a specific message by its mapped ID. Attachments can be downloaded for document processing.",
       "runMessage": "Parsing email info…",
       "isTrigger": false,
       "retired": false,
@@ -3971,7 +4214,117 @@
           "defaultValue": "From list",
           "options": "From list · By ID",
           "hint": null,
-          "description": "From list walks the folder; By ID reads one message whose ID comes from an earlier node."
+          "description": "From list searches selected folders; By ID fetches one specific Outlook message."
+        },
+        {
+          "key": "folder",
+          "label": "Folders",
+          "kind": "multiSelect",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": "",
+          "hint": "Blank searches the Inbox. Select one or more folders to include.",
+          "description": "Blank searches the Inbox. Choose folders from the connected Outlook mailbox."
+        },
+        {
+          "key": "sender",
+          "label": "Sender",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": null,
+          "description": "Matches the sender address or display name."
+        },
+        {
+          "key": "subject",
+          "label": "Subject",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": null,
+          "description": "Matches words in the subject. Combine with Search to narrow the results."
+        },
+        {
+          "key": "search",
+          "label": "Search",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": "Searches message content. Combine with the filters above to narrow results.",
+          "description": "Searches message content. Use the other filters for sender, read status, and dates."
+        },
+        {
+          "key": "readStatus",
+          "label": "Read status",
+          "kind": "select",
+          "required": true,
+          "secret": false,
+          "defaultValue": "Unread and read emails",
+          "options": "Unread and read emails · Unread emails only · Read emails only",
+          "hint": null,
+          "description": "Choose whether to include unread messages, read messages, or both."
+        },
+        {
+          "key": "hasAttachment",
+          "label": "Only messages with attachments",
+          "kind": "checkbox",
+          "required": false,
+          "secret": false,
+          "defaultValue": false,
+          "options": null,
+          "hint": null,
+          "description": "Only return messages that have attachments."
+        },
+        {
+          "key": "receivedAfter",
+          "label": "Received after",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": null,
+          "description": "Only return messages received on or after this date."
+        },
+        {
+          "key": "receivedBefore",
+          "label": "Received before",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": null,
+          "description": "Only return messages received on or before this date."
+        },
+        {
+          "key": "returnAll",
+          "label": "Return all matching emails",
+          "kind": "toggle",
+          "required": true,
+          "secret": false,
+          "defaultValue": false,
+          "options": null,
+          "hint": "Fetches additional pages, up to 500 matching emails.",
+          "description": "When on, follows Graph pagination and returns up to 500 matching messages."
+        },
+        {
+          "key": "limit",
+          "label": "Maximum emails",
+          "kind": "text",
+          "required": true,
+          "secret": false,
+          "defaultValue": "25",
+          "options": null,
+          "hint": "The newest matching emails, up to 500.",
+          "description": "Maximum number of matching messages to return, from 1 to 500."
         },
         {
           "key": "downloadAttachments",
@@ -3994,6 +4347,17 @@
           "options": null,
           "hint": null,
           "description": "Returns the raw MIME source of the message, useful for archiving or signature checks."
+        },
+        {
+          "key": "messageId",
+          "label": "Message ID",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": "Map an Outlook message ID from an earlier step. Leave blank to use Message.Id from the incoming item.",
+          "description": "Map an Outlook message ID from an earlier step. If blank, the node uses Message.Id from the incoming item."
         }
       ],
       "outputs": [
@@ -5421,9 +5785,9 @@
       "appName": "Flow Control",
       "category": "flow",
       "name": "Wait",
-      "description": "Pauses execution for a duration or until an approval link resumes the scenario.",
-      "summary": "Pauses the scenario without holding a worker.",
-      "body": "For a time releases the worker and continues after the duration, up to seven days. Until resumed emails one pair of links and continues when either is opened. The decision applies to every item that reached this step, so a batch of 10,000 is one pause and one answer, not 10,000 pauses. Put an If in front of it when only some batches need a person. Reject does not fail the run: the items continue with Approval.Decision set to rejected, and a later If can stop them.",
+      "description": "Pauses a run until a time or calendar schedule.",
+      "summary": "Pauses the scenario until a time or calendar schedule.",
+      "body": "For a time releases the worker and continues after a duration, up to seven days. On a schedule resumes this execution once at the next daily, weekly, monthly or yearly occurrence in the selected timezone; use the Schedule trigger to start repeated executions. Monthly dates that do not exist are skipped.",
       "runMessage": "Waiting…",
       "isTrigger": false,
       "retired": false,
@@ -5438,52 +5802,183 @@
       "branching": null,
       "wizard": {
         "role": "work",
-        "prompt": "Pause until a time, or until somebody approves",
+        "prompt": "Pause until a time or schedule",
         "order": 8
       },
       "inputs": [
         {
-          "key": "mode",
-          "label": "Wait",
+          "key": "waitMode",
+          "label": "Resume when",
           "kind": "segmented",
-          "required": true,
+          "required": false,
           "secret": false,
           "defaultValue": "For a time",
-          "options": "For a time · Until resumed",
+          "options": "For a time · On a schedule",
           "hint": null,
-          "description": "For a time continues on its own. Until resumed continues only when a person opens the link in the email."
+          "description": "Choose an elapsed duration or a recurring calendar schedule that resumes this execution at its next occurrence."
         },
         {
-          "key": "amount",
-          "label": "Amount",
+          "key": "waitDays",
+          "label": "Days",
+          "kind": "text",
+          "required": true,
+          "secret": false,
+          "defaultValue": "0",
+          "options": null,
+          "hint": null,
+          "description": "Whole days to wait. Combine this with hours and minutes."
+        },
+        {
+          "key": "waitHours",
+          "label": "Hours",
+          "kind": "text",
+          "required": true,
+          "secret": false,
+          "defaultValue": "0",
+          "options": null,
+          "hint": null,
+          "description": "Whole hours to wait. Combine this with days and minutes."
+        },
+        {
+          "key": "waitMinutes",
+          "label": "Minutes",
           "kind": "text",
           "required": true,
           "secret": false,
           "defaultValue": "5",
           "options": null,
-          "hint": null,
-          "description": "How long to wait, together with the unit. The shortest wait is one minute and the longest is seven days."
+          "hint": "Enter one or more units. The total must be between 1 minute and 7 days.",
+          "description": "Whole minutes to wait. Combine this with days and hours."
         },
         {
-          "key": "unit",
-          "label": "Unit",
+          "key": "scheduleCadence",
+          "label": "Repeat",
+          "kind": "select",
+          "required": true,
+          "secret": false,
+          "defaultValue": "Daily",
+          "options": "Daily · Weekly · Monthly · Yearly",
+          "hint": null,
+          "description": "Whether this wait resumes daily, on a weekday, on a day each month, or on a month and day each year."
+        },
+        {
+          "key": "dailyTime",
+          "label": "Resume time",
+          "kind": "text",
+          "required": true,
+          "secret": false,
+          "defaultValue": "12:00",
+          "options": null,
+          "hint": "This execution resumes once at the next matching local time.",
+          "description": "The local clock time for the next matching schedule occurrence."
+        },
+        {
+          "key": "timezone",
+          "label": "Timezone",
+          "kind": "text",
+          "required": true,
+          "secret": false,
+          "defaultValue": "UTC",
+          "options": null,
+          "hint": "Use an IANA timezone, for example Asia/Karachi or Europe/London.",
+          "description": "An IANA timezone such as Asia/Karachi or Europe/London. The selected local time is preserved across daylight-saving changes."
+        },
+        {
+          "key": "scheduleWeekdays",
+          "label": "Days of the week",
+          "kind": "multiSelect",
+          "required": false,
+          "secret": false,
+          "defaultValue": "Monday",
+          "options": "Sunday · Monday · Tuesday · Wednesday · Thursday · Friday · Saturday",
+          "hint": null,
+          "description": "One or more weekdays for a weekly wait."
+        },
+        {
+          "key": "scheduleDayOfMonth",
+          "label": "Day of the month",
+          "kind": "text",
+          "required": true,
+          "secret": false,
+          "defaultValue": "1",
+          "options": null,
+          "hint": "Months without this day are skipped.",
+          "description": "The day for a monthly wait. A month without that day is skipped."
+        },
+        {
+          "key": "scheduleMonth",
+          "label": "Month",
+          "kind": "select",
+          "required": true,
+          "secret": false,
+          "defaultValue": "January",
+          "options": "January · February · March · April · May · June · July · August · September · October · November · December",
+          "hint": null,
+          "description": "The month for a yearly wait."
+        },
+        {
+          "key": "scheduleDay",
+          "label": "Day of the month",
+          "kind": "text",
+          "required": true,
+          "secret": false,
+          "defaultValue": "1",
+          "options": null,
+          "hint": "Dates that do not occur in a year, such as February 29, are skipped.",
+          "description": "The day within the selected month for a yearly wait. February 29 is skipped in non-leap years."
+        }
+      ],
+      "outputs": [],
+      "outputNote": "Pass-through or unknown shape — map from a recorded run, not from declared paths.",
+      "sampleOutput": {}
+    },
+    {
+      "nodeTypeId": "flow-control.approval",
+      "appId": "flow-control",
+      "appName": "Flow Control",
+      "category": "flow",
+      "name": "Approval",
+      "description": "Pauses a run until a person approves or rejects it.",
+      "summary": "Pauses the scenario until a person approves or rejects it.",
+      "body": "Emails a review link and releases the worker while the run waits. Choose Entire batch for one decision across all items, or Each item to decide individually. The run continues after every item has a decision. Each item receives Approval.Decision set to approved or rejected, so a later If can branch on it.",
+      "runMessage": "Waiting for approval…",
+      "isTrigger": false,
+      "retired": false,
+      "implemented": true,
+      "credentialType": null,
+      "credentialOptional": false,
+      "managedService": null,
+      "publicAddress": null,
+      "itemIdentity": [],
+      "poll": null,
+      "joins": false,
+      "branching": null,
+      "wizard": {
+        "role": "work",
+        "prompt": "Pause until somebody decides",
+        "order": 9
+      },
+      "inputs": [
+        {
+          "key": "approvalScope",
+          "label": "Decision scope",
           "kind": "segmented",
           "required": true,
           "secret": false,
-          "defaultValue": "Minutes",
-          "options": "Minutes · Hours · Days",
+          "defaultValue": "Entire batch",
+          "options": "Entire batch · Each item",
           "hint": null,
-          "description": "Minutes, hours or days."
+          "description": "Entire batch applies one choice to every item. Each item requires its own choice, and the run resumes only when all items have a decision."
         },
         {
           "key": "notifyEmail",
-          "label": "Email the decision links to",
+          "label": "Email the review link to",
           "kind": "text",
           "required": true,
           "secret": false,
           "options": null,
-          "hint": "One email, for the whole batch. Approving or rejecting continues every item that reached this step, up to 10,000.",
-          "description": "Who receives the approve and reject links. The message is one email for the whole batch. If this deployment has no mail relay, the links are saved on the run so an operator can forward them."
+          "hint": "The reviewer receives one email with a link to this run’s review page.",
+          "description": "Who receives the review link. If this deployment has no mail relay, the links are saved on the run so an operator can forward them."
         },
         {
           "key": "approvalMessage",
@@ -5492,24 +5987,24 @@
           "required": false,
           "secret": false,
           "options": null,
-          "hint": "Optional text shown with the approval links so the reviewer sees the business context, not just a generic prompt.",
-          "description": ""
+          "hint": "Optional context shown to the reviewer alongside the items.",
+          "description": "Optional context shown beside the items on the review page."
         },
         {
           "key": "approvalFields",
           "label": "Fields to show",
-          "kind": "text",
-          "required": true,
+          "kind": "textarea",
+          "required": false,
           "secret": false,
           "options": null,
-          "hint": "Comma-separated fields from each item to display in the approval email and page. Leave blank to show the full JSON payload for each item.",
-          "description": ""
+          "hint": "One field per line as Display label = field path. The label is shown to the decision-maker; the path reads the value. Leave blank to show the item fields automatically.",
+          "description": "One field per line as Display label = field path, for example Invoice number = Intelligence.Result.invoice_number. The label is what the decision-maker sees. Older comma-separated field paths remain supported."
         }
       ],
       "outputs": [
         {
           "path": "Approval.Decision",
-          "description": "approved or rejected, present only after somebody uses a decision link."
+          "description": "approved or rejected on each item after its reviewer decides."
         }
       ],
       "outputNote": "Downstream maps as {{N.Approval.Decision}} where N is this step's 1-based position.",

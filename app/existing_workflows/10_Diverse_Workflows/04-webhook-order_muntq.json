@@ -1,0 +1,191 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-11-30T12:00:00.000Z",
+  "name": "Webhook order processing",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "hook",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "New order received",
+      "config": {
+        "method": "POST",
+        "onError": "Stop scenario",
+        "options": [],
+        "rawBody": false,
+        "ignoreBots": true,
+        "acceptFiles": false,
+        "ipAllowlist": "",
+        "responseCode": "202 Accepted",
+        "requireHeaders": []
+      },
+      "credentialType": null
+    },
+    {
+      "key": "total",
+      "nodeTypeId": "code.run-code",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Calculate the order total",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "// Expects { orderId, customerName, customerEmail, items: [{ price, quantity }] }\nconst first = $input.all()[0];\nconst raw = (first && first.json) || {};\nconst o = raw.Body || raw.body || raw;\nconst items = Array.isArray(o.items) ? o.items : [];\nconst total = items.reduce((sum, i) => sum + Number(i.price || 0) * Number(i.quantity || i.qty || 1), 0);\n\nreturn [{\n  json: {\n    OrderId: o.orderId || o.order_id || o.id || '',\n    CustomerName: o.customerName || o.customer || '',\n    CustomerEmail: o.customerEmail || o.email || '',\n    OrderTotal: Math.round(total * 100) / 100\n  }\n}];"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "submit",
+      "nodeTypeId": "http.api-request",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Send the order to the order API",
+      "config": {
+        "url": "https://example.com/api/orders",
+        "method": "POST",
+        "headers": [],
+        "onError": "Stop scenario",
+        "options": [],
+        "rawBody": "{\n  \"orderId\": \"{{node:total/OrderId}}\",\n  \"customerEmail\": \"{{node:total/CustomerEmail}}\",\n  \"total\": \"{{node:total/OrderTotal}}\"\n}",
+        "bodyMode": "Raw JSON",
+        "maxPages": "20",
+        "queryRows": [],
+        "pagination": "No",
+        "timeoutSeconds": "30"
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "ok",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Was the order accepted?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:submit/StatusCode}}",
+                "operator": "is equal to",
+                "right": "200"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "mail-cust",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Confirm to the customer",
+      "config": {
+        "cc": "",
+        "to": "{{node:total/CustomerEmail}}",
+        "bcc": "",
+        "message": "Hi {{node:total/CustomerName}}, we received your order {{node:total/OrderId}} (total {{node:total/OrderTotal}}). Thank you.",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Order {{node:total/OrderId}} confirmed",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "mail-ops",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Notify operations",
+      "config": {
+        "cc": "",
+        "to": "operations@example.com",
+        "bcc": "",
+        "message": "The order API did not accept order {{node:total/OrderId}} for {{node:total/CustomerEmail}}. Please check and resubmit.",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Order {{node:total/OrderId}} failed to submit",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "hook",
+      "to": "total",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "total",
+      "to": "submit",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "submit",
+      "to": "ok",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "ok",
+      "to": "mail-cust",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "ok",
+      "to": "mail-ops",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

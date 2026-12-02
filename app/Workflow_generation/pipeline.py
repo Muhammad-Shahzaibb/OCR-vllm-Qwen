@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -266,7 +267,8 @@ class WorkflowGenerationPipeline:
 
         try:
             resolved = resolve_plan(
-                abstract_outcome.plan, analysis, retrieval, self.catalog, self.settings
+                abstract_outcome.plan, analysis, retrieval, self.catalog, self.settings,
+                prompt=state.get("user_prompt") or "",
             )
             notes.extend(f"resolve: {i}" for i in resolved.issues)
             dataflow = map_data_flow(resolved.plan, analysis, self.catalog, self.settings)
@@ -379,13 +381,19 @@ class WorkflowGenerationPipeline:
                 "previous_validation_signature": state.get("validation_signature", ""),
                 "validation_signature": "NO_WORKFLOW",
             }
+        pruned = _prune_satisfied_reports(
+            state.get("unresolved_requirements") or [],
+            state.get("workflow_plan"),
+            state.get("workflow_graph"),
+            payload,
+        )
         result = validate_workflow(
             payload,
             self.catalog,
             self.settings,
             analysis=state.get("analyzed_requirements"),
             plan=state.get("workflow_plan"),
-            unresolved=state.get("unresolved_requirements") or [],
+            unresolved=pruned,
         )
         # A correction is useful only if it changes the deterministic failure
         # signature. This prevents repeated Qwen calls for the same defect.
@@ -395,6 +403,7 @@ class WorkflowGenerationPipeline:
         )) or ("VALID" if result.valid else "UNRESOLVED")
         return {
             "validation_result": result,
+            "unresolved_requirements": pruned,
             "previous_validation_signature": state.get("validation_signature", ""),
             "validation_signature": signature,
         }
@@ -646,6 +655,66 @@ def _merge(*groups: list[str] | None) -> list[str]:
             if item and item not in out:
                 out.append(item)
     return out
+
+
+#: ``Step 's3' (…) could not be resolved to an available node …``
+_STEP_GAP_REPORT = re.compile(r"^Step '([^']+)' \(.*\) could not be resolved")
+#: ``Condition '…' tests 's3' … its branch rules were not configured.``
+_CONDITION_GAP_REPORT = re.compile(
+    r"^Condition .* tests '([^']+)' .*branch rules were not configured\.$"
+)
+_NODE_REF = re.compile(r"\{\{node:([A-Za-z0-9_.\-]+)/")
+
+
+def _prune_satisfied_reports(
+    unresolved: list[str],
+    plan: WorkflowPlan | None,
+    graph: Any,
+    payload: dict[str, Any],
+) -> list[str]:
+    """Drop gap reports that the final document proves false.
+
+    Unresolved reports are *merged* across correction attempts, so a report
+    written during an early resolution pass can survive even after a later pass
+    produced the very thing it claims is missing ("Step 's3' could not be
+    resolved" although the final graph contains s3's node).  Each rule fires
+    only on positive evidence in the final payload — a plan/payload node exists
+    for the step, or the configured branch rules actually reference the tested
+    step — so a genuine gap is never hidden.
+    """
+    if not unresolved:
+        return list(unresolved)
+    step_to_key: dict[str, str] = dict(getattr(graph, "step_to_key", None) or {})
+    known_steps = set(step_to_key)
+    if plan is not None:
+        known_steps |= {n.id for n in plan.nodes}
+    known_steps |= {str(n.get("key") or "") for n in payload.get("nodes") or []}
+
+    # Node keys that configured branch rules actually evaluate against.
+    tested: set[str] = set()
+    for node in payload.get("nodes") or []:
+        config = node.get("config") or {}
+        for group in config.get("conditions") or []:
+            if not isinstance(group, dict):
+                continue
+            for rule in group.get("rules") or []:
+                if not isinstance(rule, dict):
+                    continue
+                left = str(rule.get("left") or "")
+                tested.update(_NODE_REF.findall(left))
+
+    kept: list[str] = []
+    for line in unresolved:
+        step_match = _STEP_GAP_REPORT.match(line)
+        if step_match and step_match.group(1) in known_steps:
+            continue  # a node for that step exists in the final document
+        cond_match = _CONDITION_GAP_REPORT.match(line)
+        if cond_match:
+            src = cond_match.group(1)
+            if src in tested or step_to_key.get(src) in tested:
+                continue  # the branch rules it claims are missing are configured
+        kept.append(line)
+    return kept
 
 
 def _issue(code: str, message: str):

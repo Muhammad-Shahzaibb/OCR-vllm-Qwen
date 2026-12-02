@@ -171,9 +171,23 @@ with col_node:
         st.markdown('<p class="prop-label">Text</p>', unsafe_allow_html=True)
         st.text_area("Source text", key="source_text", height=180, label_visibility="collapsed")
 
+    schema_optional = input_type == "file" and operation == "extract"
     if "json_schema" in fields:
-        st.markdown('<p class="prop-label">JSON schema</p>', unsafe_allow_html=True)
-        st.text_area("JSON schema", key="schema_text", height=220, label_visibility="collapsed")
+        schema_label = (
+            "JSON schema (optional — leave blank for auto JSON)"
+            if schema_optional
+            else "JSON schema"
+        )
+        st.markdown(f'<p class="prop-label">{schema_label}</p>', unsafe_allow_html=True)
+        st.text_area(
+            "JSON schema",
+            key="schema_text",
+            height=220,
+            label_visibility="collapsed",
+            help="Leave empty for file/extract to let the LLM return appropriate JSON automatically."
+            if schema_optional
+            else None,
+        )
 
     if "question" in fields and operation == "document_qa":
         st.markdown('<p class="prop-label">Question</p>', unsafe_allow_html=True)
@@ -220,13 +234,20 @@ with col_out:
     }
     if "question" in fields:
         data["question"] = st.session_state.get("instructions_text") or ""
+    schema_raw = (st.session_state.get("schema_text") or "").strip()
     if "json_schema" in fields:
-        try:
-            json.loads(st.session_state["schema_text"])
-        except json.JSONDecodeError as exc:
-            st.error(f"JSON schema is not valid JSON: {exc}")
+        if schema_raw:
+            try:
+                json.loads(schema_raw)
+            except json.JSONDecodeError as exc:
+                st.error(f"JSON schema is not valid JSON: {exc}")
+                st.stop()
+            data["json_schema"] = schema_raw
+        elif not schema_optional:
+            st.error("JSON schema is required for this operation.")
             st.stop()
-        data["json_schema"] = st.session_state["schema_text"]
+        else:
+            data["json_schema"] = ""
 
     files = None
     if uploaded is not None:
@@ -259,9 +280,15 @@ with col_out:
     m3.metric("Kind", result.get("output_kind"))
 
     if result.get("schema_valid") is True:
-        st.success("Schema valid")
+        if schema_optional and not schema_raw:
+            st.success("Valid JSON (auto-inferred, no schema)")
+        else:
+            st.success("Schema valid")
     elif result.get("schema_valid") is False:
-        st.error("Schema invalid after repair")
+        if schema_optional and not schema_raw:
+            st.error("Invalid JSON output")
+        else:
+            st.error("Schema invalid after repair")
 
     for w in result.get("warnings") or []:
         st.warning(f"**{w['code']}** — {w['message']}")

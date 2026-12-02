@@ -80,7 +80,9 @@ class ClaudeNodeRunner:
                 f"Operation {operation!r} is not valid for input_type {input_type!r}."
             )
 
-        if operation in ("extract", "parse") and not json_schema:
+        if not json_schema and (
+            operation == "parse" or (operation == "extract" and input_type != "file")
+        ):
             raise InvalidInputError(
                 f"json_schema is required for {input_type}/{operation}."
             )
@@ -107,21 +109,21 @@ class ClaudeNodeRunner:
         kind, payload = self._load_file(file_bytes, filename)
         if operation == "extract":
             if kind == "pdf":
-                result = await self._extractor.extract(payload, json_schema or {}, instructions)
+                result = await self._extractor.extract(payload, json_schema, instructions)
             elif kind == "image":
                 page = encode_image_bytes(payload, self._settings)
                 result = await self._extractor.extract_from_pages(
-                    [page], json_schema or {}, instructions
+                    [page], json_schema, instructions
                 )
             elif kind == "xlsx":
                 text = xlsx_bytes_to_extract_text(payload, filename)
                 result = await self._extractor.extract_from_text(
-                    text, json_schema or {}, instructions
+                    text, json_schema, instructions
                 )
             else:
                 result = await self._extractor.extract_from_text(
                     payload.decode("utf-8", errors="replace"),
-                    json_schema or {},
+                    json_schema,
                     instructions,
                 )
             return _from_extract("file", "extract", result)

@@ -321,6 +321,14 @@ def validate_workflow(
     for edge in edges:
         if edge.get("kind") == "ROUTE" and isinstance(edge.get("from"), str):
             routes_by_source.setdefault(edge["from"], []).append(edge)
+    for key, node in by_key.items():
+        entry = catalog.get(str(node.get("nodeTypeId"))) or {}
+        if entry.get("branching") and key not in routes_by_source:
+            err(
+                "MISSING_ROUTE",
+                f"Node '{key}' branches but has no outgoing route edge.",
+                node_key=key,
+            )
     for src, group in routes_by_source.items():
         orders = [e.get("routeOrder") for e in group]
         if len(set(orders)) != len(orders):
@@ -339,11 +347,23 @@ def validate_workflow(
         present = {e.get("routeLabel") for e in group}
         for expected in labels:
             if expected not in present:
-                err(
-                    "MISSING_ROUTE",
-                    f"Node '{src}' declares route '{expected}' but no edge carries it.",
-                    node_key=src,
-                )
+                # A declared label with *some* sibling edge connected is a
+                # terminal branch (the reference exports ship conditions whose
+                # false branch simply ends); a branching node with no route
+                # edge at all never got wired and stays an error.
+                if len(group) >= 1:
+                    warn(
+                        "MISSING_ROUTE",
+                        f"Node '{src}' declares route '{expected}' but no edge "
+                        "carries it — that branch ends here.",
+                        node_key=src,
+                    )
+                else:  # pragma: no cover - group is non-empty by construction
+                    err(
+                        "MISSING_ROUTE",
+                        f"Node '{src}' declares route '{expected}' but no edge carries it.",
+                        node_key=src,
+                    )
 
     # reachability / cycles
     root_candidates = [k for k in by_key if not incoming[k]]

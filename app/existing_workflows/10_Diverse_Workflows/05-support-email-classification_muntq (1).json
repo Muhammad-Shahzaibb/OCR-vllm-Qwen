@@ -1,0 +1,244 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-11-30T12:00:00.000Z",
+  "name": "Support email classification",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "mail",
+      "nodeTypeId": "outlook.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "New support email",
+      "config": {
+        "cron": "0 */2 * * *",
+        "folder": "Inbox",
+        "output": "Simplified",
+        "search": "",
+        "sender": "",
+        "onError": "Stop scenario",
+        "subject": "",
+        "pollHour": "9",
+        "pollMode": "Every Minute",
+        "maxEmails": "10",
+        "rawFilter": "",
+        "triggerOn": "Message Received",
+        "markAsRead": false,
+        "pollMinute": "0",
+        "readStatus": "Unread emails only",
+        "pollWeekday": "Monday",
+        "outputFields": "id,subject,from,bodyPreview,receivedDateTime",
+        "hasAttachment": false,
+        "receivedAfter": "",
+        "pollDayOfMonth": "1",
+        "attachmentTypes": "",
+        "maxAttachmentMb": "",
+        "includeAttachmentNames": false
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "classify",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Classify the email",
+      "config": {
+        "style": "",
+        "labels": "",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"category\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"Technical\",\n        \"Billing\",\n        \"General Inquiry\"\n      ]\n    }\n  },\n  \"required\": [\n    \"category\"\n  ]\n}",
+        "onError": "Stop scenario",
+        "inputType": "Text",
+        "operation": "Parse / extract",
+        "sourceText": "Subject: {{node:mail/Message.subject}}. Message: {{node:mail/Message.bodyPreview}}",
+        "instruction": "Classify the customer email. Use Technical for product faults, errors or access problems; Billing for invoices, payments or refunds; otherwise General Inquiry.",
+        "attachmentKey": "",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "is-tech",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Is it technical?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify/Intelligence.Result.category}}",
+                "operator": "is equal to",
+                "right": "Technical"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "tech",
+      "nodeTypeId": "gmail.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Notify the technical team",
+      "config": {
+        "cc": "",
+        "to": "technical.team@example.com",
+        "bcc": "",
+        "message": "From: {{node:mail/Message.from}}. Subject: {{node:mail/Message.subject}}. Message: {{node:mail/Message.bodyPreview}}",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Technical support email",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "is-bill",
+      "nodeTypeId": "flow-control.if",
+      "position": 4,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "false",
+      "note": null,
+      "name": "Is it billing?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify/Intelligence.Result.category}}",
+                "operator": "is equal to",
+                "right": "Billing"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "fin",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "true",
+      "note": null,
+      "name": "Notify the finance team",
+      "config": {
+        "cc": "",
+        "to": "finance.team@example.com",
+        "bcc": "",
+        "message": "From: {{node:mail/Message.from}}. Subject: {{node:mail/Message.subject}}. Message: {{node:mail/Message.bodyPreview}}",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Billing support email",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "reply",
+      "nodeTypeId": "outlook.reply-email",
+      "position": 6,
+      "x": 1440,
+      "y": 520,
+      "laneKey": "false",
+      "note": null,
+      "name": "Reply: we received your message",
+      "config": {
+        "cc": "",
+        "bcc": "",
+        "body": "Thanks for your message. We have received it and will follow up shortly.",
+        "onError": "Stop scenario",
+        "options": [],
+        "messageId": "{{node:mail/Message.id}}",
+        "retryOnFail": true,
+        "saveAsDraft": false,
+        "attachmentFields": "",
+        "replyToSenderOnly": true
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "mail",
+      "to": "classify",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify",
+      "to": "is-tech",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "is-tech",
+      "to": "tech",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "is-tech",
+      "to": "is-bill",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "is-bill",
+      "to": "fin",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "is-bill",
+      "to": "reply",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

@@ -1,0 +1,187 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-11-30T12:00:00.000Z",
+  "name": "Daily sales target report",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "daily",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Every day at 8 AM",
+      "config": {
+        "cron": "0 8 * * 1-5",
+        "onError": "Stop scenario",
+        "pollHour": "8",
+        "pollMode": "Every Day",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "sales",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Get sales records",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1000",
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Sales",
+        "returnRows": "First rows",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1ni7BH0SMGVHLVpwZJr03pHddzOJkHNnreN4kcX319yE"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "sum",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Total the sales",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "// Weekdays only (Mon-Fri). Weekend runs stop here.\nconst day = new Date().getUTCDay();\nif (day === 0 || day === 6) return [];\n\nconst target = 100000;\nlet total = 0;\nfor (const row of $input.all()) {\n  const j = row.json || {};\n  const key = Object.keys(j).find((k) => /amount|sales|total/i.test(k));\n  if (key === undefined) continue;\n  const v = Number(String(j[key]).replace(/[^0-9.\\-]/g, ''));\n  if (!Number.isNaN(v)) total += v;\n}\n\nreturn [{\n  json: {\n    TotalSales: total,\n    Target: target,\n    Achieved: total > target ? 'yes' : 'no',\n    Shortfall: Math.max(target - total, 0)\n  }\n}];"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "gate",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Is the total above 100,000?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:sum/Achieved}}",
+                "operator": "is equal to",
+                "right": "yes"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "mail-ok",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Email: target achieved",
+      "config": {
+        "cc": "",
+        "to": "sales.manager@example.com",
+        "bcc": "",
+        "message": "Today's total sales are {{node:sum/TotalSales}}, which is above the target of {{node:sum/Target}}.",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Daily sales target achieved",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "mail-short",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Email: shortfall",
+      "config": {
+        "cc": "",
+        "to": "sales.manager@example.com",
+        "bcc": "",
+        "message": "Today's total sales are {{node:sum/TotalSales}} against a target of {{node:sum/Target}}. The shortfall is {{node:sum/Shortfall}}.",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Daily sales target not reached",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "daily",
+      "to": "sales",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "sales",
+      "to": "sum",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "sum",
+      "to": "gate",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "gate",
+      "to": "mail-ok",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "gate",
+      "to": "mail-short",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

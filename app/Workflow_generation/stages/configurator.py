@@ -449,7 +449,50 @@ def sanitize_config(
     # 6. map the plan step ids in `{{node:…}}` references is done by the builder,
     #    but make sure a mapped value never points at a step that does not exist.
     config = _guard_references(config, plan, notes)
+    config = _drop_ungroundable_rules(entry, config, notes)
     return config, missing, notes
+
+
+def _drop_ungroundable_rules(
+    entry: dict[str, Any], config: dict[str, Any], notes: list[str]
+) -> dict[str, Any]:
+    """Drop branch rules whose left-hand side did not survive reference guarding.
+
+    A rule with no left-hand side cannot be evaluated at runtime; shipping it
+    would surface as a broken half-rule instead of the honest "no evaluable
+    rule" report the validator already gives for an empty rule set.
+    """
+    for spec in entry.get("inputs") or []:
+        if not isinstance(spec, dict) or spec.get("kind") != "conditions":
+            continue
+        key = spec.get("key")
+        groups = config.get(key) if key else None
+        if not isinstance(groups, list):
+            continue
+        kept: list[dict[str, Any]] = []
+        for group in groups:
+            if not isinstance(group, dict):
+                continue
+            rules = [
+                rule for rule in group.get("rules") or []
+                if isinstance(rule, dict) and str(rule.get("left") or "").strip()
+            ]
+            removed = len(group.get("rules") or []) - len(rules)
+            if rules:
+                kept.append({**group, "rules": rules})
+            if removed:
+                notes.append(
+                    f"'{key}': dropped {removed} rule(s) whose left-hand side "
+                    "was removed with an unresolvable reference."
+                )
+        if kept:
+            config[key] = kept
+        elif key in config:
+            config[key] = []
+            notes.append(
+                f"'{key}': no evaluable rule remains — left as an empty rule set."
+            )
+    return config
 
 
 _INVALID = object()
@@ -688,19 +731,38 @@ def _apply_example_rules(
 # --------------------------------------------------------------------------- #
 
 
+#: Any ``{{…}}`` token — matching the validator's own scan (``_ANY_TOKEN``).
+#: Expressions such as ``{{100000 - node:s3/total}}`` are not reference syntax;
+#: a reference is exactly ``{{node:<key>/<path>}}``.
+_ANY_NODE_REF = re.compile(r"\{\{[^{}]+\}\}")
+
+
 def _guard_references(config: dict[str, Any], plan: WorkflowPlan, notes: list[str]) -> dict[str, Any]:
-    """A mapped token must name a step that exists in this plan."""
+    """A mapped token must be a well-formed reference to a step in this plan.
+
+    Tokens the application can never resolve — a copied template such as
+    ``{{node:<field-from-s2>/quantity}}``, or an inline expression such as
+    ``{{100000 - node:s3/total}}`` — are removed here instead of being
+    shipped to the validator (which reports them as
+    ``UNSUPPORTED_REFERENCE_SYNTAX``).  Computed values must be produced by an
+    upstream node and referenced, never inlined into the token.
+    """
 
     def walk(value: Any) -> Any:
         if isinstance(value, str):
             def repl(match: re.Match[str]) -> str:
-                step = match.group(1)
+                token = match.group(0)
+                strict = REF_PATTERN.fullmatch(token)
+                if strict is None:
+                    notes.append(f"malformed reference '{token}' removed.")
+                    return ""
+                step = strict.group(1)
                 if plan.node(step) is None:
                     notes.append(f"reference to unknown plan step '{step}' removed.")
                     return ""
-                return match.group(0)
+                return token
 
-            return REF_PATTERN.sub(repl, value)
+            return _ANY_NODE_REF.sub(repl, value)
         if isinstance(value, list):
             return [walk(v) for v in value]
         if isinstance(value, dict):

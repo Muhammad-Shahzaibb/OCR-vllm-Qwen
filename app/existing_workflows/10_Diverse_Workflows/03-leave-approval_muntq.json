@@ -1,0 +1,282 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-11-30T12:00:00.000Z",
+  "name": "Employee leave approval",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "form",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Leave request",
+      "config": {
+        "title": "Request leave",
+        "path": "leave-request",
+        "intro": "Enter dates as YYYY-MM-DD.",
+        "buttonLabel": "Submit request",
+        "afterSubmit": "Show a message",
+        "message": "Your leave request was submitted for approval.",
+        "fields": [
+          {
+            "label": "Name",
+            "type": "Short text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Email",
+            "type": "Email",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Department",
+            "type": "Short text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "LeaveFrom",
+            "type": "Short text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "LeaveTo",
+            "type": "Short text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Reason",
+            "type": "Long text",
+            "required": true,
+            "options": []
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "approve",
+      "nodeTypeId": "flow-control.wait",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Wait for manager approval",
+      "config": {
+        "mode": "Until resumed",
+        "waitTab": "Approval",
+        "waitDays": "0",
+        "waitMode": "For a time",
+        "waitHours": "0",
+        "notifyEmail": "manager@example.com",
+        "waitMinutes": "2",
+        "approvalScope": "Each item",
+        "approvalFields": "Employee = Form.Name\nDepartment = Form.Department\nFrom = Form.LeaveFrom\nTo = Form.LeaveTo\nReason = Form.Reason",
+        "approvalMessage": "Review this leave request."
+      },
+      "credentialType": null
+    },
+    {
+      "key": "gate",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Was it approved?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:approve/Approval.Decision}}",
+                "operator": "is equal to",
+                "right": "approved"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "row",
+      "nodeTypeId": "transform.edit-fields",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Prepare the leave row",
+      "config": {
+        "keep": "Keep all input fields",
+        "assignments": [
+          [
+            "Name",
+            "{{node:form/Form.Name}}"
+          ],
+          [
+            "Email",
+            "{{node:form/Form.Email}}"
+          ],
+          [
+            "Department",
+            "{{node:form/Form.Department}}"
+          ],
+          [
+            "Leave From",
+            "{{node:form/Form.LeaveFrom}}"
+          ],
+          [
+            "Leave To",
+            "{{node:form/Form.LeaveTo}}"
+          ],
+          [
+            "Reason",
+            "{{node:form/Form.Reason}}"
+          ],
+          [
+            "Status",
+            "Approved"
+          ]
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Add to Google Sheets",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Leaves",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1ni7BH0SMGVHLVpwZJr03pHddzOJkHNnreN4kcX319yE"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "mail-ok",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1780,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Notify employee: approved",
+      "config": {
+        "cc": "",
+        "to": "{{node:form/Form.Email}}",
+        "bcc": "",
+        "message": "Hi {{node:form/Form.Name}}, your leave from {{node:form/Form.LeaveFrom}} to {{node:form/Form.LeaveTo}} was approved.",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Your leave request was approved",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "mail-no",
+      "nodeTypeId": "gmail.send-message",
+      "position": 6,
+      "x": 1100,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Notify employee: rejected",
+      "config": {
+        "cc": "",
+        "to": "{{node:form/Form.Email}}",
+        "bcc": "",
+        "message": "Hi {{node:form/Form.Name}}, your leave request from {{node:form/Form.LeaveFrom}} to {{node:form/Form.LeaveTo}} was not approved. Please speak to your manager if you have questions.",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Your leave request was not approved",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "form",
+      "to": "approve",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "approve",
+      "to": "gate",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "gate",
+      "to": "row",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "row",
+      "to": "add",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "add",
+      "to": "mail-ok",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "gate",
+      "to": "mail-no",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

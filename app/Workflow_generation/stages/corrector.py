@@ -296,7 +296,9 @@ async def correct_abstract_workflow(
     from .dataflow import map_data_flow  # local import: dataflow imports configurator
     from .resolver import resolve_plan
 
-    resolved = resolve_plan(corrected, analysis, retrieval, catalog, settings)
+    resolved = resolve_plan(
+        corrected, analysis, retrieval, catalog, settings, prompt=prompt
+    )
     outcome.plan = resolved.plan
     outcome.fixes.extend(f"resolve: {i}" for i in resolved.issues)
     outcome.dataflow = map_data_flow(resolved.plan, analysis, catalog, settings)

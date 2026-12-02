@@ -1,0 +1,116 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-11-30T09:00:00.000Z",
+  "name": "Monthly Support Report",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "month-close-trigger",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "name": "Run at month end",
+      "note": "The cron expression uses L for the last calendar day of each month. Set the scenario timezone to UTC so it matches the date calculation below.",
+      "config": {
+        "pollMode": "Custom (Cron)",
+        "cron": "59 23 L * *"
+      }
+    },
+    {
+      "key": "read-completed-support",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "name": "Read completed support cases",
+      "note": "Connect Google Sheets and set Spreadsheet ID. The Completed Support tab must have CompletedAt (ISO date/time) and ResolutionHours (numeric) headers. Limit 0 reads all rows.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Completed Support",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "0",
+        "returnRows": "First rows"
+      }
+    },
+    {
+      "key": "calculate-monthly-report",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "name": "Count cases and average resolution time",
+      "note": "Includes cases completed in the current UTC month. Invalid or missing date/duration values fail the run rather than producing a misleading report.",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const month = new Date().toISOString().slice(0, 7);\nconst completed = [];\nlet totalHours = 0;\n\nfor (const item of $input.all()) {\n  const row = item.json.Sheet_Data;\n  if (!row || typeof row !== 'object') throw new Error('Expected each row under Sheet_Data.');\n  const completedAt = new Date(String(row.CompletedAt ?? ''));\n  if (!Number.isFinite(completedAt.getTime())) throw new Error('CompletedAt must contain a valid ISO date/time.');\n  if (completedAt.toISOString().slice(0, 7) !== month) continue;\n\n  const hours = Number(String(row.ResolutionHours ?? '').replace(/,/g, ''));\n  if (!Number.isFinite(hours)) throw new Error('ResolutionHours must be numeric for every completed case.');\n  completed.push(item);\n  totalHours += hours;\n}\n\nreturn [{\n  json: {\n    Month: month,\n    TotalCases: completed.length,\n    AverageResolutionHours: completed.length === 0 ? 0 : Number((totalHours / completed.length).toFixed(2))\n  }\n}];"
+      }
+    },
+    {
+      "key": "create-monthly-report",
+      "nodeTypeId": "google-sheets.create-spreadsheet",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "name": "Create monthly report spreadsheet",
+      "credentialType": "google-oauth",
+      "config": {
+        "title": "Monthly Support Report {{node:calculate-monthly-report/Month}}",
+        "firstSheetName": "Monthly Summary"
+      }
+    },
+    {
+      "key": "write-monthly-report",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1360,
+      "y": 120,
+      "name": "Write report summary",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "{{node:create-monthly-report/Spreadsheet.Id}}",
+        "sheetName": "Monthly Summary",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          ["Month", "{{node:calculate-monthly-report/Month}}"],
+          ["Total Cases", "{{node:calculate-monthly-report/TotalCases}}"],
+          ["Average Resolution Hours", "{{node:calculate-monthly-report/AverageResolutionHours}}"]
+        ]
+      }
+    },
+    {
+      "key": "email-monthly-report",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1680,
+      "y": 120,
+      "name": "Email the report to the support manager",
+      "note": "Set To to the support manager's email address and connect Gmail.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "",
+        "subject": "Monthly support report: {{node:calculate-monthly-report/Month}}",
+        "emailType": "Text",
+        "message": "Monthly support report for {{node:calculate-monthly-report/Month}}\nCompleted cases: {{node:calculate-monthly-report/TotalCases}}\nAverage resolution time: {{node:calculate-monthly-report/AverageResolutionHours}} hours\n\nOpen the spreadsheet: {{node:create-monthly-report/Spreadsheet.Url}}",
+        "options": [],
+        "attachmentFields": ""
+      }
+    }
+  ],
+  "edges": [
+    { "from": "month-close-trigger", "to": "read-completed-support", "kind": "MAIN", "conditions": null },
+    { "from": "read-completed-support", "to": "calculate-monthly-report", "kind": "MAIN", "conditions": null },
+    { "from": "calculate-monthly-report", "to": "create-monthly-report", "kind": "MAIN", "conditions": null },
+    { "from": "create-monthly-report", "to": "write-monthly-report", "kind": "MAIN", "conditions": null },
+    { "from": "write-monthly-report", "to": "email-monthly-report", "kind": "MAIN", "conditions": null }
+  ]
+}

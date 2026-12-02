@@ -1,0 +1,375 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-11-30T12:00:00.000Z",
+  "name": "Outlook PDF triage — PO to SAP and Sheets, CV to Sheets",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "mail",
+      "nodeTypeId": "outlook.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "New email with a PDF attachment",
+      "config": {
+        "cron": "0 */2 * * *",
+        "folder": "Inbox",
+        "output": "Simplified",
+        "search": "",
+        "sender": "",
+        "onError": "Stop scenario",
+        "subject": "",
+        "pollHour": "9",
+        "pollMode": "Every Minute",
+        "maxEmails": "10",
+        "rawFilter": "",
+        "triggerOn": "Message Received",
+        "markAsRead": false,
+        "pollMinute": "0",
+        "readStatus": "Unread emails only",
+        "pollWeekday": "Monday",
+        "outputFields": "id,subject,from,receivedDateTime",
+        "hasAttachment": true,
+        "receivedAfter": "",
+        "pollDayOfMonth": "1",
+        "attachmentTypes": "pdf",
+        "maxAttachmentMb": "",
+        "includeAttachmentNames": false,
+        "downloadAttachments": true
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "classify",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Classify the PDF",
+      "config": {
+        "style": "",
+        "labels": "CV, Purchase Order, Other",
+        "schema": "",
+        "onError": "Stop scenario",
+        "inputType": "File",
+        "operation": "Classify",
+        "sourceText": "",
+        "instruction": "Classify the attached PDF as CV (a CV or resume), Purchase Order, or Other. Use Other if you are not sure.",
+        "attachmentKey": "attachment_1",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "is-po",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Is it a purchase order?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify/Intelligence.Result.label}}",
+                "operator": "is equal to",
+                "right": "Purchase Order"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-po",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Extract PO details",
+      "config": {
+        "style": "",
+        "labels": "",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"po_number\": {\n      \"type\": \"string\"\n    },\n    \"vendor_name\": {\n      \"type\": \"string\"\n    },\n    \"po_date\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"po_number\",\n    \"vendor_name\",\n    \"po_date\"\n  ]\n}",
+        "onError": "Stop scenario",
+        "inputType": "File",
+        "operation": "Extract",
+        "sourceText": "",
+        "instruction": "Extract the PO number, vendor name and PO date from the attached purchase order. Do not guess a value that is not on the document.",
+        "attachmentKey": "attachment_1",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "sap-po",
+      "nodeTypeId": "sap.create-record",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Post the PO to SAP",
+      "config": {
+        "record": "{\n  \"PurchaseOrder\": \"{{node:extract-po/Intelligence.Result.po_number}}\",\n  \"Supplier\": \"{{node:extract-po/Intelligence.Result.vendor_name}}\",\n  \"PurchaseOrderDate\": \"{{node:extract-po/Intelligence.Result.po_date}}\"\n}",
+        "headers": [],
+        "onError": "Stop scenario",
+        "options": [],
+        "queryRows": [],
+        "servicePath": "/sap/opu/odata/sap/REPLACE_WITH_PO_SERVICE/PurchaseOrderSet"
+      },
+      "credentialType": "sap"
+    },
+    {
+      "key": "row-po",
+      "nodeTypeId": "transform.edit-fields",
+      "position": 5,
+      "x": 1780,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Prepare the PO row",
+      "config": {
+        "keep": "Keep all input fields",
+        "assignments": [
+          [
+            "Document Type",
+            "Purchase Order"
+          ],
+          [
+            "PO Number",
+            "{{node:extract-po/Intelligence.Result.po_number}}"
+          ],
+          [
+            "Vendor",
+            "{{node:extract-po/Intelligence.Result.vendor_name}}"
+          ],
+          [
+            "PO Date",
+            "{{node:extract-po/Intelligence.Result.po_date}}"
+          ]
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-po",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 6,
+      "x": 2120,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Save PO in Google Sheets",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "PurchaseOrders",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1ni7BH0SMGVHLVpwZJr03pHddzOJkHNnreN4kcX319yE"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "is-cv",
+      "nodeTypeId": "flow-control.if",
+      "position": 7,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "false",
+      "note": null,
+      "name": "Is it a CV?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify/Intelligence.Result.label}}",
+                "operator": "is equal to",
+                "right": "CV"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-cv",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 8,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "true",
+      "note": null,
+      "name": "Extract candidate details",
+      "config": {
+        "style": "",
+        "labels": "",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"name\": {\n      \"type\": \"string\"\n    },\n    \"email\": {\n      \"type\": \"string\"\n    },\n    \"phone\": {\n      \"type\": \"string\"\n    },\n    \"experience\": {\n      \"type\": \"string\"\n    },\n    \"education\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"name\"\n  ]\n}",
+        "onError": "Stop scenario",
+        "inputType": "File",
+        "operation": "Extract",
+        "sourceText": "",
+        "instruction": "Extract the candidate's name, email, phone, a short summary of work experience, and education from the attached CV. Leave a field empty if it is not on the document.",
+        "attachmentKey": "attachment_1",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "row-cv",
+      "nodeTypeId": "transform.edit-fields",
+      "position": 9,
+      "x": 1780,
+      "y": 280,
+      "laneKey": "true",
+      "note": null,
+      "name": "Prepare the candidate row",
+      "config": {
+        "keep": "Keep all input fields",
+        "assignments": [
+          [
+            "Name",
+            "{{node:extract-cv/Intelligence.Result.name}}"
+          ],
+          [
+            "Email",
+            "{{node:extract-cv/Intelligence.Result.email}}"
+          ],
+          [
+            "Phone",
+            "{{node:extract-cv/Intelligence.Result.phone}}"
+          ],
+          [
+            "Experience",
+            "{{node:extract-cv/Intelligence.Result.experience}}"
+          ],
+          [
+            "Education",
+            "{{node:extract-cv/Intelligence.Result.education}}"
+          ]
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-cv",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 10,
+      "x": 2120,
+      "y": 280,
+      "laneKey": "true",
+      "note": null,
+      "name": "Save candidate in Google Sheets",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Candidates",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1ni7BH0SMGVHLVpwZJr03pHddzOJkHNnreN4kcX319yE"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "mail",
+      "to": "classify",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify",
+      "to": "is-po",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "is-po",
+      "to": "extract-po",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "extract-po",
+      "to": "sap-po",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "sap-po",
+      "to": "row-po",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "row-po",
+      "to": "add-po",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "is-po",
+      "to": "is-cv",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "is-cv",
+      "to": "extract-cv",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "extract-cv",
+      "to": "row-cv",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "row-cv",
+      "to": "add-cv",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

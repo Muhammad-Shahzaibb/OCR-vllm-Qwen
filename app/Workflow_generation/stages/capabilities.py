@@ -114,6 +114,26 @@ _CONFLICT_GROUPS: tuple[tuple[frozenset[str], str], ...] = (
     (frozenset({"ai.extract", "ai.classify"}), "ai.extract"),
 )
 
+#: Specific operations that *also* satisfy a more general requirement.  A
+#: spreadsheet read **is** a data retrieval, an API call often is too — the
+#: taxonomy's ``data.retrieve`` sits above them.  Only the generalisation is
+#: stored: a generic node never becomes able to do a specific operation.
+_OP_GENERAL: dict[str, frozenset[str]] = {
+    "sheet.read": frozenset({"data.retrieve"}),
+    "email.read": frozenset({"data.retrieve"}),
+    "record.get": frozenset({"data.retrieve"}),
+    "data.read_file": frozenset({"data.retrieve"}),
+    "http.request": frozenset({"data.retrieve"}),
+}
+
+
+def implied_operations(ops: Iterable[str]) -> frozenset[str]:
+    """``ops`` closed under the generalisation table (see ``_OP_GENERAL``)."""
+    out = set(ops)
+    for op in tuple(out):
+        out |= _OP_GENERAL.get(op, frozenset())
+    return frozenset(out)
+
 #: Phrase → operations.  Matched against *stemmed* words on both sides, so
 #: "sends"/"sending" match "send".  Order only matters for readability; the
 #: intersection test does the real work.
@@ -163,12 +183,19 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "insert a row", "write the status back",
         "to a spreadsheet", "to the spreadsheet", "into a spreadsheet",
         "to a sheet", "to the sheet",
+        # "save the extracted information as a new row in Google Sheets" — the
+        # action is the row write; "as a new row" is specific enough never to
+        # describe a read.
+        "as a new row", "new row in",
     )),
     ("sheet.read", (
-        "read", "read the sheet", "read the spreadsheet",
+        # NOTE: the bare word "read" deliberately does NOT appear here — that
+        # single token is what made "…or read text with MUNTQ AI" claim the
+        # sheet-reading capability.
+        "read the sheet", "read the spreadsheet",
         "read spreadsheet rows", "read rows", "get data from",
         "fetch rows", "load the sheet", "read the csv", "read sales data",
-        "read the data from the sheet",
+        "read the data from the sheet", "reads spreadsheet rows",
     )),
     ("sheet.create", (
         "create a spreadsheet", "create the spreadsheet", "new spreadsheet",
@@ -190,8 +217,10 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "determine the type", "route the document",
     )),
     ("ai.summarize", (
-        "summarize", "summarise", "summary", "condense", "tldr",
-        "summarize the", "brief overview",
+        # no bare "summary": "save the summary to a spreadsheet" is a sheet
+        # write, not an AI operation.
+        "summarize", "summarise", "condense", "tldr",
+        "summarize the", "brief overview", "summarize the feedback",
     )),
     ("ai.generate", (
         "generate text", "write an answer", "ask the model", "prompt the model",
@@ -246,6 +275,7 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("http.request", (
         "call the api", "api request", "http request", "make a request",
         "call the endpoint", "rest api", "webhook call to",
+        "external api", "api endpoint",
     )),
     ("text.parse", ("parse the text", "parse text", "parse the payload")),
     ("document.ocr", ("ocr", "scanned document", "scan the document")),
@@ -258,6 +288,13 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("wait.pause", (
         "wait", "wait for", "wait until", "pause for", "delay the",
         "wait a while", "wait for approval", "wait for someone",
+        # The platform's Approval node *is* a pause until a human decides
+        # ("Pauses a run until a person approves or rejects it"), and the
+        # taxonomy already maps "wait for approval" to this operation — these
+        # phrases extend the same vocabulary to "send … for approval".
+        "for approval", "submit for approval", "send for approval",
+        "approval feature", "approves or rejects", "pauses a run",
+        "approve or reject",
     )),
 )
 
@@ -379,33 +416,94 @@ def stemmed_words(text: Any) -> set[str]:
     return {_stem_word(w) for w in _TOKEN_RE.findall(str(text or "").lower())}
 
 
-def _phrase_in(phrase: str, tokens: list[str]) -> bool:
+#: Words after which an ``-ed`` token is a *modifier of data* rather than the
+#: step's own verb: "…calculate the total from **the retrieved** records".
+_MODIFIER_PRECEDERS = frozenset({
+    "the", "a", "an", "this", "that", "these", "those",
+    "my", "your", "his", "her", "its", "our", "their",
+    "some", "any", "each", "every", "another", "such",
+    "from", "with", "into", "of", "in", "on", "via", "using",
+    "per", "after", "without",
+})
+
+
+def _adjectival(surface: list[str], index: int) -> bool:
+    """Is the ``-ed`` token at ``index`` a data modifier, not the verb?
+
+    "Use a Code node to calculate the total **from the retrieved** records"
+    describes *which* records — it does not demand that this step retrieve
+    anything.  Treating the bare phrase "retrieve" as a required capability
+    hard-filtered the Code node out of its own step.
+    """
+    token = surface[index]
+    if len(token) <= 4 or not token.endswith("ed"):
+        return False
+    return index > 0 and surface[index - 1] in _MODIFIER_PRECEDERS
+
+
+#: Determiners after which "new" is an *anaphoric* reference, not a creation
+#: demand: "add the metrics **to the new spreadsheet**" points at the file the
+#: previous step created — it does not ask this step to create anything.
+#: "a/an new X" ("create **a new** spreadsheet") keeps its creation meaning.
+_ANAPHORIC_DETERMINERS = frozenset({
+    "the", "this", "that", "these", "those",
+    "my", "your", "his", "her", "its", "our", "their", "same", "above",
+})
+
+
+def _anaphoric_new(surface: list[str] | None, index: int) -> bool:
+    """Is the token at ``index`` the "new" of ``<determiner> new <noun>``?"""
+    if surface is None or index <= 0 or surface[index] != "new":
+        return False
+    return surface[index - 1] in _ANAPHORIC_DETERMINERS
+
+
+def _phrase_in(
+    phrase: str, tokens: list[str], surface: list[str] | None = None
+) -> bool:
     """Does ``phrase`` occur in the stemmed token stream?
 
     Single words match anywhere; multi-word phrases must appear *in order*,
     which is what keeps "Send dynamic replies" from matching "send an email".
+    When the unstemmed ``surface`` words are given, an ``-ed`` word used as a
+    data modifier ("the retrieved records") does not count as a match — and
+    neither does "the new spreadsheet", which names an object that already
+    exists from the reader's point of view instead of demanding a creation.
     """
     wanted = [_stem_word(w) for w in _TOKEN_RE.findall(phrase.lower())]
     if not wanted:
         return False
     if len(wanted) == 1:
-        return wanted[0] in tokens
+        return any(
+            token == wanted[0]
+            and not (surface is not None and _adjectival(surface, i))
+            and not (surface is not None and _anaphoric_new(surface, i))
+            for i, token in enumerate(tokens)
+        )
     span = len(wanted)
-    return any(tokens[i : i + span] == wanted for i in range(len(tokens) - span + 1))
+    return any(
+        tokens[i : i + span] == wanted
+        and not (surface is not None and _adjectival(surface, i))
+        and not (surface is not None and _anaphoric_new(surface, i))
+        for i in range(len(tokens) - span + 1)
+    )
 
 
 def operations_for_text(*texts: Any) -> set[str]:
     """Operations implied by free text (step intent, node name/description)."""
     tokens: list[str] = []
+    surface: list[str] = []
     for text in texts:
         if not text:
             continue
-        tokens.extend(_stem_word(w) for w in _TOKEN_RE.findall(str(text).lower()))
+        words = _TOKEN_RE.findall(str(text).lower())
+        tokens.extend(_stem_word(w) for w in words)
+        surface.extend(words)
     if not tokens:
         return set()
     out: set[str] = set()
     for op, phrases in _PHRASES:
-        if any(_phrase_in(p, tokens) for p in phrases):
+        if any(_phrase_in(p, tokens, surface) for p in phrases):
             out.add(op)
     return out
 
@@ -543,41 +641,51 @@ def requirement_operations(req: Any) -> set[str]:
 
 
 def step_operations(step: Any, analysis: Any = None) -> frozenset[str]:
-    """Operations an abstract step demands, narrowed by conflict precedence."""
-    parts: list[Any] = [
-        getattr(step, "intent", "") or "",
-        getattr(step, "operation", "") or "",
-        *(getattr(step, "requires", None) or []),
-        *(getattr(step, "produces", None) or []),
-    ]
-    kind = str(getattr(step, "kind", "action") or "action")
+    """Operations an abstract step demands, narrowed by conflict precedence.
 
-    if analysis is not None:
-        for ref in getattr(step, "requirement_refs", None) or []:
-            req = _requirement(analysis, ref)
-            if req is not None:
-                parts.append(getattr(req, "description", "") or "")
-        if kind == "trigger":
-            trigger = getattr(analysis, "trigger", None)
-            if trigger is not None:
-                parts.append(getattr(trigger, "event", "") or "")
-                parts.append(getattr(trigger, "source_app", "") or "")
-                parts.append(getattr(trigger, "schedule", "") or "")
+    The step's own statement (intent + condition) is the primary evidence.
+    ``requires``/``produces`` name *data* ("the extracted leave request
+    details", "the incoming webhook payload") — deriving operations from them
+    demanded ``ai.extract`` from an approval step and ``trigger.webhook`` from
+    a code step.  The operation axis and the requirement descriptions are only
+    consulted when the primary statement implies nothing on its own.
+    """
+    kind = str(getattr(step, "kind", "action") or "action")
+    primary: list[Any] = [getattr(step, "intent", "") or ""]
 
     condition = getattr(step, "condition", None)
     if condition is not None:
-        parts.append(getattr(condition, "description", "") or "")
-
-    ops = operations_for_text(*parts)
+        primary.append(getattr(condition, "description", "") or "")
 
     if kind == "trigger":
-        ops |= trigger_operations(
-            *parts, getattr(step, "app", "") or "", getattr(step, "intent", "") or ""
-        )
+        primary.append(getattr(step, "app", "") or "")
+        trigger = getattr(analysis, "trigger", None) if analysis is not None else None
+        if trigger is not None:
+            primary += [
+                getattr(trigger, "event", "") or "",
+                getattr(trigger, "source_app", "") or "",
+                getattr(trigger, "schedule", "") or "",
+            ]
+
+    ops = operations_for_text(*primary)
+
+    if kind == "trigger":
+        ops |= trigger_operations(*primary)
     elif kind == "condition":
         ops.add("condition.branch")
     elif kind == "join":
         ops.add("join.merge")
+
+    if not ops:
+        # Secondary evidence: the operation axis text and the requirements the
+        # step claims to cover.
+        secondary: list[Any] = [getattr(step, "operation", "") or ""]
+        if analysis is not None:
+            for ref in getattr(step, "requirement_refs", None) or []:
+                req = _requirement(analysis, ref)
+                if req is not None:
+                    secondary.append(getattr(req, "description", "") or "")
+        ops |= operations_for_text(*secondary)
 
     return frozenset(narrow_operations(ops))
 

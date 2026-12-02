@@ -262,8 +262,19 @@ Hard rules
    - conditions: array of {"combinator": "AND"|"OR", "rules":[{"left","operator","right"}]}
    - formFields: array of {"label","type","required","options"}
 3. Use a mapped value when the plan says source="mapped": the value is the literal
-   string  {{node:<source_step_id>/<source_path>}}  — copy the source_step id exactly.
+   string  {{node:<source_step_id>/<source_path>}}  where <source_step_id> and
+   <source_path> are PLACEHOLDERS — replace them with the actual step id and one of
+   that step's `available_upstream_mappings` paths; never write the angle-bracket
+   placeholders themselves. A step whose `available_upstream_mappings` is empty has
+   nothing to reference: omit that key and list the missing mapping in `unresolved`
+   rather than writing any {{node:...}} value.
    (The builder replaces plan ids with real node keys later.)
+   A reference is EXACTLY {{node:<step_id>/<path>}} and nothing else — never an
+   expression, arithmetic or condition inside the braces (e.g. writing
+   {{100000 - node:<step>/total}} is invalid). When a value must be computed
+   (a shortfall, a total, a formatted string), reference an upstream node that
+   produces it — or omit the key and list the needed computation in
+   `unresolved`.
 4. Use source="static" values verbatim. Use catalog `defaultValue` for mechanical keys
    (polling fields, modes, keep/mode switches) when the request does not dictate them.
 5. NEVER invent business values: no email addresses, no recipients, no service paths,
@@ -278,6 +289,39 @@ Hard rules
 Return one JSON object: {"nodes":[{"step_id","config","unresolved","notes"}],
 "unresolved_requirements":[...],"assumptions":[...]} covering EVERY plan step.
 """
+
+
+def _slim_inputs(inputs: Any) -> list[dict[str, Any]]:
+    """Catalog inputs reduced to what the model needs to fill them.
+
+    The full definitions (descriptions, hints, long option help) easily double
+    the step payload — with a 9-step plan that pushed steps s2..s9 out of the
+    prompt entirely and the model then claimed "the plan only contains step s1".
+    """
+    slim: list[dict[str, Any]] = []
+    for spec in inputs or []:
+        if not isinstance(spec, dict):
+            continue
+        item: dict[str, Any] = {
+            "key": spec.get("key"),
+            "kind": spec.get("kind"),
+            "required": bool(spec.get("required")),
+        }
+        if spec.get("defaultValue") not in (None, ""):
+            item["defaultValue"] = spec.get("defaultValue")
+        options = spec.get("options")
+        if options:
+            item["options"] = options
+        slim.append(item)
+    return slim
+
+
+def _slim_outputs(outputs: Any) -> list[dict[str, Any]]:
+    return [
+        {"path": o.get("path")}
+        for o in outputs or []
+        if isinstance(o, dict) and o.get("path")
+    ]
 
 
 def build_configurator_user(
@@ -297,16 +341,22 @@ def build_configurator_user(
                 "purpose": node.purpose,
                 "needs": [n.model_dump() for n in node.needs],
                 "condition": node.condition.model_dump() if node.condition else None,
-                "catalog_inputs": entry.get("inputs", []),
-                "catalog_outputs": entry.get("outputs", []),
+                "catalog_inputs": _slim_inputs(entry.get("inputs", [])),
+                "catalog_outputs": _slim_outputs(entry.get("outputs", [])),
                 "poll": entry.get("poll"),
                 "available_upstream_mappings": available_mappings.get(node.id, []),
             }
         )
 
     sections = [
+        # Steps first: ``clip`` keeps the head, and losing later steps is what
+        # made the model report "the plan only contains step s1".  The steps
+        # payload gets the lion's share of the budget (the original request is
+        # clipped separately to 2500), because a truncated step list silently
+        # drops the tail of the plan from the model's view.
+        "## Plan steps to configure\n"
+        + to_json(steps, max(7000, int(budget * 0.75))),
         "## Original request\n" + clip(prompt, 2500),
-        "## Plan steps to configure\n" + to_json(steps, max(6000, budget // 2)),
     ]
     return (
         "Produce the configuration for every plan step below.\n\n"

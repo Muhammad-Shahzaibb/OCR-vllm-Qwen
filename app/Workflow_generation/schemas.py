@@ -210,6 +210,21 @@ class ConditionRequirement(BaseModel):
             return "true" if v else "false"
         if isinstance(v, (int, float)):
             return str(v)
+        if isinstance(v, list):
+            # a branch target list: keep the first real target, [] = terminal
+            return str(v[0]) if v else None
+        return str(v)
+
+    @field_validator("on_true", "on_false", mode="before")
+    @classmethod
+    def _coerce_branch_target(cls, v: Any) -> str | None:
+        """Branch targets arrive as ``["action_id"]`` (or ``[]``) as often as bare."""
+        if v is None:
+            return None
+        if isinstance(v, list):
+            return str(v[0]) if v else None
+        if isinstance(v, (int, float)):
+            return str(v)
         return str(v)
 
     @model_validator(mode="after")
@@ -692,6 +707,18 @@ class AbstractStep(BaseModel):
             v = v.strip().lower()
             return aliases.get(v, v)
         return v
+
+    @field_validator("on_true", "on_false", mode="before")
+    @classmethod
+    def _coerce_branch_target(cls, v: Any) -> str | None:
+        """Branch targets arrive as ``["s3"]`` (or ``[]``) as often as bare ids."""
+        if v is None:
+            return None
+        if isinstance(v, list):
+            return str(v[0]) if v else None
+        if isinstance(v, (int, float)):
+            return str(v)
+        return str(v)
 
     @model_validator(mode="before")
     @classmethod
