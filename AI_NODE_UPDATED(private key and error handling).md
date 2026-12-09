@@ -104,7 +104,7 @@ identity_document, contract, letter, other
 
 | Operation | What it does | Properties | Output kind |
 |---|---|---|---|
-| **parse** | Schema extract over plain text | `source_text`, `json_schema`, `instructions` | `json` → `data` |
+| **extract** | Schema extract over plain text | `source_text`, `json_schema`, `instructions` | `json` → `data` |
 | **rewrite** | Rewrite in a requested style | `source_text`, `style` (optional) | `text` → `text` |
 
 **Notes:** text tasks currently use the **same VL model as a text LLM**. A dedicated text model can be plugged in later without changing the node UX.
@@ -129,7 +129,7 @@ identity_document, contract, letter, other
 |---|---|---|---|---|
 | Attachment / Image | `file` | File, Image | Yes for those inputs | Source bytes + filename (extension matters) |
 | Source text | `source_text` | Text | Yes | Pasted or upstream text |
-| JSON schema | `json_schema` | extract / parse | **Yes** | Target JSON Schema (object) as a JSON **string** |
+| JSON schema | `json_schema` | extract | **Yes** | Target JSON Schema (object) as a JSON **string** |
 | Instructions | `instructions` | Most ops | Recommended | Where to look / how to interpret |
 | Labels | `labels` | File classify | Optional | Comma-separated allowed labels |
 | Style | `style` | Text rewrite | Optional | Tone (default: clear and concise) |
@@ -150,7 +150,7 @@ identity_document, contract, letter, other
 | `data` | object \| array \| null | Structured result when `output_kind=json` |
 | `classify` | object \| null | Present for classify: `{ label, confidence, reason }` (also mirrored in `data`) |
 | `text` | string \| null | Plain text when `output_kind=text` |
-| `schema_valid` | bool \| null | Schema validation result (extract/parse) |
+| `schema_valid` | bool \| null | Schema validation result (extract) |
 | `pages_processed` | int | Pages/images handled |
 | `batches` | int | VLM batch count |
 | `repair_attempts` | int | Schema self-repair rounds |
@@ -266,7 +266,7 @@ Always treat money / IDs / dates as needing human review when `schema_valid` is 
 
 ## 8. How extraction works (technical)
 
-For **File/Image extract** and **Text parse**:
+For **File/Image extract** and **Text extract**:
 
 1. Validate schema shape.
 2. Build content:
@@ -369,7 +369,7 @@ curl http://localhost:8000/health
 
 | Goal | Operation |
 |---|---|
-| Structured fields from email/notes | **parse** |
+| Structured fields from email/notes | **extract** |
 | Clearer wording, same meaning | **rewrite** |
 
 Do **not** use Text if you still only have a PDF/image — use File or Image first.
@@ -391,7 +391,7 @@ Multi-page PDF → **File**, not Image.
 | Source | Use |
 |---|---|
 | PDF or Excel | File → extract |
-| Text from email | Text → parse |
+| Text from email | Text → extract |
 | Photo of printed PO | Image → extract |
 
 Reuse the **same JSON schema** across all three.
@@ -423,12 +423,12 @@ Reuse the **same JSON schema** across all three.
 
 | Area | Limitation |
 |---|---|
-| **extract / parse** | `json_schema` required; bad schema → poor reuse downstream |
+| **extract** | `json_schema` required; bad schema → poor reuse downstream |
 | **classify** | Best-guess + confidence; review low confidence; one doc can look like two types |
 | **summarize** | Not a substitute for extract when you need exact numbers; long PDFs emphasize early pages |
 | **rewrite** | Style is a hint; not a fact-checker or brand-perfect guarantee |
 | **analyze** | Based on what’s visible — not external company/person knowledge |
-| **ocr** | Plain text only — chain to Text → parse if you need fields afterward |
+| **ocr** | Plain text only — chain to Text → extract if you need fields afterward |
 | **Excel** | Sheet/row/col caps; truncated content if exceeded |
 | **Classify/Summarize PDF** | First image batch only (prompt image limit) |
 | **Text path** | Uses VL model as temporary text LLM (cost/latency not optimized for text-only) |
@@ -447,7 +447,7 @@ Reuse the **same JSON schema** across all three.
 ### Practical recommendations
 
 1. Pick the right **input type** first.
-2. For systems integration: always **extract/parse + JSON schema**.
+2. For systems integration: always **extract + JSON schema**.
 3. Write short, specific instructions (including Arabic labels when relevant).
 4. Review money, dates, and IDs before production writes.
 5. **Classify** for routing; **Extract** for data entry — don’t mix goals.
@@ -480,7 +480,7 @@ Reuse the **same JSON schema** across all three.
 1. **One node, many modalities** — file / text / image under one AI Node.
 2. **n8n property pattern** — input type → operations → fields.
 3. **Instructions first** — free-text guidance is the main behaviour control.
-4. **Schema when structure matters** — required for extract/parse.
+4. **Schema when structure matters** — required for extract.
 5. **Typed catalog & responses** — clients declare/consume outputs via `payload_schema` / `output_kind`.
 6. **Honest failures** — correct HTTP codes + machine-readable `code`.
 7. **Private by default** — API key on every node use.
@@ -501,4 +501,4 @@ Reuse the **same JSON schema** across all three.
 
 ## 17. One-line summary
 
-**The AI Node turns files, text, or images into AI-driven structured JSON or plain text via an input type → operation → properties pattern, protected by `X-API-Key`, with typed catalog/outputs and explicit HTTP error codes — choose File for documents, Text for pasted content, Image for a single picture, and always pair extract/parse with a clear schema plus specific instructions.**
+**The AI Node turns files, text, or images into AI-driven structured JSON or plain text via an input type → operation → properties pattern, protected by `X-API-Key`, with typed catalog/outputs and explicit HTTP error codes — choose File for documents, Text for pasted content, Image for a single picture, and always pair extract with a clear schema plus specific instructions.**

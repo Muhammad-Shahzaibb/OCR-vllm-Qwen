@@ -18,7 +18,7 @@ NODE_PROVIDERS: dict[str, dict[str, Any]] = {
         },
         "auth": "X-API-Key header",
         "models": ["qwen3-vl:4b-instruct"],
-        "operations": ["extract", "classify", "summarize", "parse", "rewrite", "analyze", "ocr"],
+        "operations": ["extract", "classify", "summarize", "rewrite", "text-classify", "analyze", "ocr"],
         "input_types": ["file", "text", "image"],
     },
     "openai": {
@@ -34,7 +34,7 @@ NODE_PROVIDERS: dict[str, dict[str, Any]] = {
         },
         "auth": "X-API-Key header",
         "models": ["gpt-4o"],
-        "operations": ["extract", "classify", "summarize", "parse", "rewrite", "analyze", "ocr"],
+        "operations": ["extract", "classify", "summarize", "rewrite", "text-classify", "analyze", "ocr"],
         "input_types": ["file", "text", "image"],
     },
     "gemini": {
@@ -50,7 +50,7 @@ NODE_PROVIDERS: dict[str, dict[str, Any]] = {
         },
         "auth": "X-API-Key header",
         "models": ["gemini-2.0-flash"],
-        "operations": ["extract", "classify", "summarize", "parse", "rewrite", "analyze", "ocr"],
+        "operations": ["extract", "classify", "summarize", "rewrite", "text-classify", "analyze", "ocr"],
         "input_types": ["file", "text", "image"],
     },
     "claude": {
@@ -66,7 +66,7 @@ NODE_PROVIDERS: dict[str, dict[str, Any]] = {
         },
         "auth": "X-API-Key header",
         "models": ["claude-opus-4-5"],
-        "operations": ["extract", "classify", "summarize", "parse", "rewrite", "analyze", "ocr"],
+        "operations": ["extract", "classify", "summarize", "rewrite", "text-classify", "analyze", "ocr"],
         "input_types": ["file", "text", "image"],
     },
 }

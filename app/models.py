@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 InputType = Literal["file", "text", "image"]
 OutputKind = Literal["json", "text"]
 FileOperation = Literal["extract", "classify", "summarize"]
-TextOperation = Literal["parse", "rewrite"]
+TextOperation = Literal["extract", "rewrite", "text-classify"]
 ImageOperation = Literal["extract", "analyze", "ocr"]
 AiNodeOperation = FileOperation | TextOperation | ImageOperation
 
@@ -92,7 +92,7 @@ class AiNodeResponse(BaseModel):
     output_kind: OutputKind
     data: dict[str, Any] | list[Any] | None = Field(
         None,
-        description="Structured JSON for extract/parse/classify (object or array root).",
+        description="Structured JSON for extract/classify (object or array root).",
     )
     classify: ClassifyResultData | None = Field(
         None,

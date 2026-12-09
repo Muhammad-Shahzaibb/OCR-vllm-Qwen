@@ -132,7 +132,7 @@ async def gemini_node_catalog() -> NodeCatalogResponse:
 async def run_gemini_node(
     input_type: str = Form(..., description="file | text | image"),
     operation: str = Form(...),
-    json_schema: str = Form("", description="JSON Schema string for extract/parse"),
+    json_schema: str = Form("", description="JSON Schema string for extract"),
     instructions: str = Form(""),
     source_text: str = Form(""),
     labels: str = Form("", description="Comma-separated classify labels"),

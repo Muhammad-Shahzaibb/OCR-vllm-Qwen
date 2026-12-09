@@ -71,8 +71,8 @@ NODE_CATALOG: dict[str, InputTypeSpec] = {
         hint="Pasted or previous-node text (VL model used as text LLM for now)",
         accept=[],
         operations={
-            "parse": OperationSpec(
-                label="Parse / extract (with AI)",
+            "extract": OperationSpec(
+                label="Extract (with AI)",
                 description="Same extract contract: schema + instructions over text.",
                 fields=["source_text", "json_schema", "instructions"],
                 output=_EXTRACT_OUTPUT,
@@ -82,6 +82,12 @@ NODE_CATALOG: dict[str, InputTypeSpec] = {
                 description="Rewrite the text in a given style.",
                 fields=["source_text", "style"],
                 output=_TEXT_OUTPUT,
+            ),
+            "text-classify": OperationSpec(
+                label="Classify text (with AI)",
+                description="Classify the text into a label based on the given instructions.",
+                fields=["source_text", "instructions"],
+                output=_CLASSIFY_OUTPUT,
             ),
         },
     ),

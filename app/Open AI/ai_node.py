@@ -39,6 +39,11 @@ CLASSIFY_SYSTEM = (
     '{"label": string, "confidence": number between 0 and 1, "reason": string}. '
     "Pick the best matching label from the allowed list. Use other if none fit."
 )
+TEXT_CLASSIFY_SYSTEM = (
+    "You classify text based on the caller's instructions. Reply with ONLY compact JSON: "
+    '{"label": string, "confidence": number between 0 and 1, "reason": string}. '
+    "Choose the label that best fits the instructions. Use other if none fit."
+)
 SUMMARIZE_SYSTEM = (
     "You summarize documents accurately. Preserve language mix (English/Arabic). "
     "Do not invent facts that are not in the source."
@@ -85,9 +90,7 @@ class OpenAINodeRunner:
                 f"Operation {operation!r} is not valid for input_type {input_type!r}."
             )
 
-        if not json_schema and (
-            operation == "parse" or (operation == "extract" and input_type != "file")
-        ):
+        if not json_schema and operation == "extract" and input_type != "file":
             raise InvalidInputError(
                 f"json_schema is required for {input_type}/{operation}."
             )
@@ -149,11 +152,35 @@ class OpenAINodeRunner:
         text = (source_text or "").strip()
         if not text:
             raise InvalidInputError("Text input is required for this operation.")
-        if operation == "parse":
+        if operation == "extract":
             result = await self._extractor.extract_from_text(
                 text, json_schema or {}, instructions
             )
-            return _from_extract("text", "parse", result)
+            return _from_extract("text", "extract", result)
+        if operation == "text-classify":
+            if not instructions.strip():
+                raise InvalidInputError(
+                    "Instructions are required for the text-classify operation."
+                )
+            request_id = str(uuid.uuid4())
+            prompt = (
+                "Classify the following text based on the instructions.\n\n"
+                f"Instructions:\n{instructions.strip()}\n\n"
+                f"---\n{text}"
+            )
+            raw = await self._llm.complete(
+                _with_current_date(TEXT_CLASSIFY_SYSTEM), prompt, request_id, temperature=0.0
+            )
+            classify = _normalize_classify(_parse_json_loose(raw), raw)
+            return AiNodeResponse(
+                input_type="text",
+                operation="text-classify",
+                output_kind="json",
+                data=classify.model_dump(),
+                classify=classify,
+                model=self._settings.llm_model,
+                request_id=request_id,
+            )
 
         request_id = str(uuid.uuid4())
         prompt = (
