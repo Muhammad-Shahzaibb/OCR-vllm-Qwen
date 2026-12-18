@@ -1,0 +1,130 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Survey Split, Tag, and Aggregate",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "survey-webhook",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Receive survey submission",
+      "note": "Post JSON with a ratings array. Each entry should include question, rating, and comment.",
+      "credentialType": null,
+      "config": {
+        "method": "POST",
+        "ignoreBots": true,
+        "responseCode": "202 Accepted",
+        "options": [],
+        "ipAllowlist": "",
+        "requireHeaders": [],
+        "rawBody": false,
+        "acceptFiles": false
+      }
+    },
+    {
+      "key": "split-ratings",
+      "nodeTypeId": "transform.split-out",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Split rating entries",
+      "config": {
+        "field": "Body.ratings",
+        "include": "Element and parent fields"
+      }
+    },
+    {
+      "key": "tag-survey-comment",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Tag each survey comment with MUNTQ",
+      "note": "Connect and configure the MUNTQ AI provider before running.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "sourceText": "{{node:split-ratings/comment}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"tag\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"product\",\n        \"support\",\n        \"delivery\",\n        \"pricing\",\n        \"other\"\n      ]\n    }\n  },\n  \"required\": [\n    \"tag\"\n  ],\n  \"additionalProperties\": false\n}",
+        "instruction": "Choose one short tag that best describes the comment. Use only the allowed labels.",
+        "failOnInvalidSchema": true
+      }
+    },
+    {
+      "key": "average-by-question",
+      "nodeTypeId": "code.run-code",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Calculate average rating per question",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const groups = new Map();\nfor (const item of $input.all()) {\n  const entry = item.json;\n  const question = String(entry.question ?? '').trim();\n  const rating = Number(entry.rating);\n  if (!question || !Number.isFinite(rating)) continue;\n  const current = groups.get(question) ?? { total: 0, count: 0 };\n  current.total += rating;\n  current.count += 1;\n  groups.set(question, current);\n}\nreturn [...groups.entries()].map(([Question, value]) => ({\n  json: { Question, AverageRating: Number((value.total / value.count).toFixed(2)) },\n}));"
+      }
+    },
+    {
+      "key": "save-question-averages",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1360,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Save one average row per question",
+      "note": "Configure a destination sheet with Question and Average Rating headers.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Survey Averages",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "Question",
+            "{{node:average-by-question/Question}}"
+          ],
+          [
+            "Average Rating",
+            "{{node:average-by-question/AverageRating}}"
+          ]
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "survey-webhook",
+      "to": "split-ratings",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "split-ratings",
+      "to": "tag-survey-comment",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "tag-survey-comment",
+      "to": "average-by-question",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "average-by-question",
+      "to": "save-question-averages",
+      "kind": "MAIN",
+      "conditions": null
+    }
+  ]
+}

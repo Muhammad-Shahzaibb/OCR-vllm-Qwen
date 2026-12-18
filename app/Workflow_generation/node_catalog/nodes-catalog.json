@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-11-30T12:54:19.933Z",
+  "generatedAt": "2026-12-15T10:35:18.823Z",
   "source": "packages/nodes registry — regenerate with node scripts/dump-node-catalog.mjs",
   "appCount": 16,
-  "nodeCount": 48,
-  "activeNodeCount": 39,
+  "nodeCount": 49,
+  "activeNodeCount": 40,
   "retiredNodeCount": 9,
   "apps": [
     {
@@ -1876,9 +1876,9 @@
       "appName": "MUNTQ Intelligence",
       "category": "ai",
       "name": "AI operation",
-      "description": "Extract, classify, summarize, rewrite, analyze, or read text with MUNTQ AI.",
+      "description": "Extract, classify, summarize, answer document questions, rewrite, analyze, or read text with MUNTQ AI.",
       "summary": "Run one of MUNTQ AI’s file, text, or image operations.",
-      "body": "Choose an input type and the operation to perform. The form only shows the inputs that operation uses: a schema for structured extraction, labels for classification, text and style for rewriting, or optional instructions for summaries and analysis. File and image inputs are read from the incoming item. The result is available at Intelligence.Result; the original item and any file continue to downstream steps. The service address, API key, and model are managed by the deployment, not stored in this node.",
+      "body": "Choose an input type and the operation to perform. Extract returns schema-shaped JSON; classification returns a label, confidence, and reason. The form only shows the inputs that operation uses, such as a schema and instructions for extraction, or text and style for rewriting. Summaries, classification, and image analysis need no extra fields unless the operation asks for instructions. File and image inputs are read from the incoming item. The result is available at Intelligence.Result; the original item and any file continue to downstream steps. The service address, API key, and model are managed by the deployment, not stored in this node.",
       "runMessage": "Running MUNTQ Intelligence…",
       "isTrigger": false,
       "retired": false,
@@ -1907,8 +1907,8 @@
           "kind": "select",
           "required": true,
           "secret": false,
-          "defaultValue": "File",
-          "options": "File · Text · Image",
+          "defaultValue": "File / attachment",
+          "options": "File / attachment · Text · Image",
           "hint": null,
           "description": "Choose a file, text, or image input. The operation list updates to match."
         },
@@ -1918,8 +1918,8 @@
           "kind": "select",
           "required": true,
           "secret": false,
-          "defaultValue": "Extract",
-          "options": "Extract · Classify · Summarize",
+          "defaultValue": "Extract (with AI)",
+          "options": "Extract (with AI) · Classify file (with AI) · Summarize (with AI) · Document Q&A",
           "hint": null,
           "description": "The operation to run on the selected input."
         },
@@ -1943,7 +1943,7 @@
           "defaultValue": "",
           "options": null,
           "hint": null,
-          "description": "Optional guidance for extraction, summarization, or image analysis."
+          "description": "Optional guidance for extraction, text classification, summarization, or image analysis."
         },
         {
           "key": "failOnInvalidSchema",
@@ -1957,15 +1957,26 @@
           "description": "On, the step stops when the result does not match the schema, so nothing half-right reaches the next system. Off, the result passes on with SchemaValid false for a later step to check."
         },
         {
-          "key": "labels",
-          "label": "Allowed labels",
-          "kind": "text",
-          "required": false,
+          "key": "sourceText",
+          "label": "Source text",
+          "kind": "textarea",
+          "required": true,
           "secret": false,
           "defaultValue": "",
           "options": null,
-          "hint": "Comma-separated. Leave blank to use the service defaults.",
-          "description": "Optional comma-separated labels for file classification. Leave blank to use the service defaults."
+          "hint": "The text the selected operation will read.",
+          "description": "The text to process. Map it from an earlier step; text inputs are read per item."
+        },
+        {
+          "key": "question",
+          "label": "Question about the document",
+          "kind": "textarea",
+          "required": true,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": "Document Q&A supports documents up to 5 pages.",
+          "description": "A question to answer using the attached document, up to 5 pages."
         }
       ],
       "outputs": [
@@ -2379,8 +2390,8 @@
           "kind": "select",
           "required": true,
           "secret": false,
-          "defaultValue": "File",
-          "options": "File · Text · Image",
+          "defaultValue": "File / attachment",
+          "options": "File / attachment · Text · Image",
           "hint": null,
           "description": "Choose a file, text, or image input. The operation list updates to match."
         },
@@ -2390,8 +2401,8 @@
           "kind": "select",
           "required": true,
           "secret": false,
-          "defaultValue": "Extract",
-          "options": "Extract · Classify · Summarize",
+          "defaultValue": "Extract (with AI)",
+          "options": "Extract (with AI) · Classify file (with AI) · Summarize (with AI) · Document Q&A",
           "hint": null,
           "description": "The operation to run on the selected input."
         },
@@ -2403,7 +2414,7 @@
           "secret": false,
           "defaultValue": "attachment_1",
           "options": null,
-          "hint": "Name one PDF, Excel (.xlsx/.xlsm), text (.txt), or image file on the incoming item.",
+          "hint": "Name one file on the incoming item. Accepted: .pdf, .xlsx, .xlsm, .png, .jpg, .jpeg, .webp, .tif, .tiff, .txt.",
           "description": "Name one file on the incoming item. PDF and raster images are sent directly; text and Excel files are converted to readable text for the model."
         },
         {
@@ -2537,15 +2548,15 @@
           "description": "The text to process. Map it from an earlier step; it is read once per item."
         },
         {
-          "key": "labels",
-          "label": "Allowed labels",
-          "kind": "text",
-          "required": false,
+          "key": "question",
+          "label": "Question about the document",
+          "kind": "textarea",
+          "required": true,
           "secret": false,
-          "defaultValue": "invoice, purchase_order, receipt, other",
+          "defaultValue": "",
           "options": null,
-          "hint": "Comma-separated. The model returns one label and its confidence.",
-          "description": "Optional comma-separated labels for classification."
+          "hint": "Document Q&A supports documents up to 5 pages.",
+          "description": "A question to answer using only the attached document, up to 5 pages."
         }
       ],
       "outputs": [
@@ -2659,8 +2670,8 @@
           "kind": "select",
           "required": true,
           "secret": false,
-          "defaultValue": "File",
-          "options": "File · Text · Image",
+          "defaultValue": "File / attachment",
+          "options": "File / attachment · Text · Image",
           "hint": null,
           "description": "Choose a file, text, or image input. The operation list updates to match."
         },
@@ -2670,8 +2681,8 @@
           "kind": "select",
           "required": true,
           "secret": false,
-          "defaultValue": "Extract",
-          "options": "Extract · Classify · Summarize",
+          "defaultValue": "Extract (with AI)",
+          "options": "Extract (with AI) · Classify file (with AI) · Summarize (with AI) · Document Q&A",
           "hint": null,
           "description": "The operation to run on the selected input."
         },
@@ -2683,7 +2694,7 @@
           "secret": false,
           "defaultValue": "attachment_1",
           "options": null,
-          "hint": "Name one PDF, Excel (.xlsx/.xlsm), text (.txt), or image file on the incoming item.",
+          "hint": "Name one file on the incoming item. Accepted: .pdf, .xlsx, .xlsm, .png, .jpg, .jpeg, .webp, .tif, .tiff, .txt.",
           "description": "Name one file on the incoming item. PDF and raster images are sent directly; text and Excel files are converted to readable text for the model."
         },
         {
@@ -2817,15 +2828,15 @@
           "description": "The text to process. Map it from an earlier step; it is read once per item."
         },
         {
-          "key": "labels",
-          "label": "Allowed labels",
-          "kind": "text",
-          "required": false,
+          "key": "question",
+          "label": "Question about the document",
+          "kind": "textarea",
+          "required": true,
           "secret": false,
-          "defaultValue": "invoice, purchase_order, receipt, other",
+          "defaultValue": "",
           "options": null,
-          "hint": "Comma-separated. The model returns one label and its confidence.",
-          "description": "Optional comma-separated labels for classification."
+          "hint": "Document Q&A supports documents up to 5 pages.",
+          "description": "A question to answer using only the attached document, up to 5 pages."
         }
       ],
       "outputs": [
@@ -2939,8 +2950,8 @@
           "kind": "select",
           "required": true,
           "secret": false,
-          "defaultValue": "File",
-          "options": "File · Text · Image",
+          "defaultValue": "File / attachment",
+          "options": "File / attachment · Text · Image",
           "hint": null,
           "description": "Choose a file, text, or image input. The operation list updates to match."
         },
@@ -2950,8 +2961,8 @@
           "kind": "select",
           "required": true,
           "secret": false,
-          "defaultValue": "Extract",
-          "options": "Extract · Classify · Summarize",
+          "defaultValue": "Extract (with AI)",
+          "options": "Extract (with AI) · Classify file (with AI) · Summarize (with AI) · Document Q&A",
           "hint": null,
           "description": "The operation to run on the selected input."
         },
@@ -2963,7 +2974,7 @@
           "secret": false,
           "defaultValue": "attachment_1",
           "options": null,
-          "hint": "Name one PDF, Excel (.xlsx/.xlsm), text (.txt), or image file on the incoming item.",
+          "hint": "Name one file on the incoming item. Accepted: .pdf, .xlsx, .xlsm, .png, .jpg, .jpeg, .webp, .tif, .tiff, .txt.",
           "description": "Name one file on the incoming item. PDF and raster images are sent directly; text and Excel files are converted to readable text for the model."
         },
         {
@@ -3097,15 +3108,15 @@
           "description": "The text to process. Map it from an earlier step; it is read once per item."
         },
         {
-          "key": "labels",
-          "label": "Allowed labels",
-          "kind": "text",
-          "required": false,
+          "key": "question",
+          "label": "Question about the document",
+          "kind": "textarea",
+          "required": true,
           "secret": false,
-          "defaultValue": "invoice, purchase_order, receipt, other",
+          "defaultValue": "",
           "options": null,
-          "hint": "Comma-separated. The model returns one label and its confidence.",
-          "description": "Optional comma-separated labels for classification."
+          "hint": "Document Q&A supports documents up to 5 pages.",
+          "description": "A question to answer using only the attached document, up to 5 pages."
         }
       ],
       "outputs": [
@@ -3997,6 +4008,171 @@
       }
     },
     {
+      "nodeTypeId": "gmail.reply-email",
+      "appId": "gmail",
+      "appName": "Gmail",
+      "category": "comms",
+      "name": "Reply to an email",
+      "description": "Replies to a specific Gmail message in its existing thread.",
+      "summary": "Replies to the original Gmail thread.",
+      "body": "Sends a reply inside the Gmail conversation that started the scenario. It follows the original message id from the current item or a unique upstream Gmail trigger, even when intermediate steps replace the item. The Gmail connection needs permission to read and send mail.",
+      "runMessage": "Sending Gmail reply…",
+      "isTrigger": false,
+      "retired": false,
+      "implemented": true,
+      "credentialType": "google-oauth",
+      "credentialOptional": false,
+      "managedService": null,
+      "publicAddress": null,
+      "itemIdentity": [],
+      "poll": null,
+      "joins": false,
+      "branching": null,
+      "wizard": {
+        "role": "destination",
+        "prompt": "Reply to the email that started it",
+        "group": "To a person",
+        "order": 1,
+        "fields": [
+          "body"
+        ],
+        "requiresTrigger": "Replying needs a Gmail message trigger in front of it — a message id from another provider cannot be answered here."
+      },
+      "inputs": [
+        {
+          "key": "body",
+          "label": "Message",
+          "kind": "textarea",
+          "required": true,
+          "secret": false,
+          "defaultValue": "Thanks for your message — we have received it and will follow up shortly.",
+          "options": null,
+          "hint": "Click a token in the data rail to insert a value from an earlier step.",
+          "description": "The reply text. Click a token in the data rail to insert a value from an earlier step."
+        },
+        {
+          "key": "replyToSenderOnly",
+          "label": "Reply to the sender only",
+          "kind": "toggle",
+          "required": false,
+          "secret": false,
+          "defaultValue": true,
+          "options": null,
+          "hint": "Off replies to the sender and the other original recipients.",
+          "description": "On, only the original sender is addressed. Off includes the other original recipients, except the connected account."
+        },
+        {
+          "key": "options",
+          "label": "Reply options",
+          "kind": "collection",
+          "required": false,
+          "secret": false,
+          "defaultValue": [],
+          "options": null,
+          "hint": null,
+          "description": "Optional reply settings. Each field stays out of the form until added here."
+        },
+        {
+          "key": "cc",
+          "label": "CC",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": "Comma-separated, added to the reply recipients.",
+          "description": "Comma-separated addresses copied on the reply."
+        },
+        {
+          "key": "bcc",
+          "label": "BCC",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": "Comma-separated, and hidden from the other recipients.",
+          "description": "Comma-separated addresses copied privately; other recipients do not see them."
+        },
+        {
+          "key": "emailType",
+          "label": "Email type",
+          "kind": "select",
+          "required": true,
+          "secret": false,
+          "defaultValue": "Text",
+          "options": "Text · HTML",
+          "hint": "Text keeps line breaks as written; HTML renders markup.",
+          "description": "Text keeps line breaks; HTML renders markup."
+        },
+        {
+          "key": "attachmentFields",
+          "label": "Attachment fields (in input)",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": "Comma-separated binary field names from the incoming item; * sends every file on it.",
+          "description": "Which files on the incoming item to attach, by binary field name; * sends all files. Gmail limits an assembled message to 25 MB."
+        },
+        {
+          "key": "saveAsDraft",
+          "label": "Save as a draft instead of sending",
+          "kind": "toggle",
+          "required": false,
+          "secret": false,
+          "defaultValue": false,
+          "options": null,
+          "hint": "Leaves the reply in Gmail Drafts for someone to review and send.",
+          "description": "Leaves the reply in Gmail Drafts for review instead of sending it."
+        },
+        {
+          "key": "messageId",
+          "label": "Reply to this message instead",
+          "kind": "text",
+          "required": false,
+          "secret": false,
+          "defaultValue": "",
+          "options": null,
+          "hint": "Normally blank: the runner uses the incoming Gmail message or a unique upstream Gmail trigger. Set this only when you need to choose a different message.",
+          "description": "Which Gmail message is answered when you need to choose one explicitly. Normally blank: the runner uses the current item or follows a unique upstream Gmail trigger."
+        }
+      ],
+      "outputs": [
+        {
+          "path": "Message.Id",
+          "description": "Gmail id of the reply or draft message."
+        },
+        {
+          "path": "Message.ThreadId",
+          "description": "Thread the reply was posted into."
+        },
+        {
+          "path": "Message.Draft",
+          "description": "True when the reply was saved as a draft instead of sent."
+        },
+        {
+          "path": "Message.To",
+          "description": "Addresses the reply was sent to."
+        },
+        {
+          "path": "Message.Attachments",
+          "description": "Number of files attached."
+        }
+      ],
+      "outputNote": "Downstream maps as {{N.Message.Id}} where N is this step's 1-based position.",
+      "sampleOutput": {
+        "Message": {
+          "Id": "18f2d40c91",
+          "ThreadId": "18f2d40c91",
+          "Draft": false,
+          "To": "vendor@example.com",
+          "Attachments": 0
+        }
+      }
+    },
+    {
       "nodeTypeId": "gmail.send-message",
       "appId": "gmail",
       "appName": "Gmail",
@@ -4396,7 +4572,7 @@
       "name": "Reply to an email",
       "description": "Sends dynamic replies to specific message IDs.",
       "summary": "Sends dynamic replies to specific message IDs.",
-      "body": "Answers in the original thread — a posting confirmation with the SAP document ID, or an alert to whoever needs to act. The message it replies to comes from the item rather than from a field, so a scheduled scenario answers each new mail instead of the same one forever, and the body accepts mapped tokens so every reply carries real values. Sending needs the Mail.Send permission on the connection.",
+      "body": "Answers in the original thread — a posting confirmation with the SAP document ID, or an alert to whoever needs to act. The runner follows a unique upstream Outlook trigger to find the original message even when intermediate steps replace the item. The body accepts mapped tokens so every reply carries real values. Sending needs the Mail.Send permission on the connection.",
       "runMessage": "Sending email response…",
       "isTrigger": false,
       "retired": false,
@@ -4516,7 +4692,7 @@
           "defaultValue": "",
           "options": null,
           "hint": "Normally blank: the id travels on the item from the trigger. Set it only where a step in between reshaped the item.",
-          "description": "Which message is answered, when it is not the one on the item. Normally blank. A message id from another provider cannot be answered here — replying through Outlook needs an Outlook trigger in front of it."
+          "description": "Which message is answered when you need to choose one explicitly. Normally blank: the runner uses the current item or follows a unique upstream Outlook trigger. A message id from another provider cannot be answered here."
         }
       ],
       "outputs": [
@@ -5501,9 +5677,9 @@
       "appName": "Flow Control",
       "category": "flow",
       "name": "Router / Conditional Branching",
-      "description": "Splits the flow using if-else conditions.",
-      "summary": "Splits the flow using if-else conditions.",
-      "body": "Creates two labelled routes on the canvas. Each route carries its own nodes and runs only when its conditions evaluate to true — the standard way to send low-confidence documents to a human while the rest post automatically.",
+      "description": "Routes each item down every lane whose conditions match.",
+      "summary": "Routes each item using conditions configured on each lane.",
+      "body": "Creates two labelled routes on the canvas. Each item is checked against every route, and travels down each matching lane. In Settings, “Run once for the whole batch” switches to using the first item’s decisions for all items.",
       "runMessage": "Evaluating conditions…",
       "isTrigger": false,
       "retired": false,
@@ -5517,11 +5693,12 @@
       "joins": false,
       "branching": {
         "defaultRoutes": 2,
-        "labelPrefix": "Route"
+        "labelPrefix": "Route",
+        "routing": "conditions-per-route"
       },
       "wizard": {
         "role": "work",
-        "prompt": "Send the whole batch down one of several paths",
+        "prompt": "Route items down one of several paths",
         "order": 5
       },
       "inputs": [
@@ -5548,7 +5725,7 @@
       "name": "If",
       "description": "Tests each item and sends it to the true or false branch based on configured conditions.",
       "summary": "Sends the items that match down one branch and the rest down the other.",
-      "body": "Two branches, true and false, and every item goes down exactly one of them — so \"email the unpaid orders, archive the rest\" is one node and two lanes rather than two filters with opposite settings. Different from the router, which asks the question once and sends the whole bundle one way; different from the filter, which drops what does not match instead of giving it somewhere to go. A branch that receives no items is marked skipped, along with the nodes only it feeds.",
+      "body": "Two branches, true and false, and every item goes down exactly one of them — so \"email the unpaid orders, archive the rest\" is one node and two lanes rather than two filters with opposite settings. Different from the router, which checks each item against every configured route and can send an item down multiple matching lanes; different from the filter, which drops what does not match instead of giving it somewhere to go. A branch that receives no items is marked skipped, along with the nodes only it feeds.",
       "runMessage": "Checking conditions…",
       "isTrigger": false,
       "retired": false,
@@ -5997,8 +6174,8 @@
           "required": false,
           "secret": false,
           "options": null,
-          "hint": "One field per line as Display label = field path. The label is shown to the decision-maker; the path reads the value. Leave blank to show the item fields automatically.",
-          "description": "One field per line as Display label = field path, for example Invoice number = Intelligence.Result.invoice_number. The label is what the decision-maker sees. Older comma-separated field paths remain supported."
+          "hint": "One field per line as Display label = field path or mapped value. Use a field path to read from the approval item, or insert a token such as {{step2.Record.Owner}} to show a value from an earlier step. Leave blank to show the item fields automatically.",
+          "description": "One field per line as Display label = field path or mapped value, for example Invoice number = Intelligence.Result.invoice_number or Department = {{step2.Intelligence.Result.department}}. A field path is read from the approval item; a token is resolved from its referenced step and shown as a mapped value. Older comma-separated field paths remain supported."
         }
       ],
       "outputs": [

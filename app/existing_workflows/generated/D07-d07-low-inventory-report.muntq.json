@@ -1,0 +1,157 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:46:01.847Z",
+  "name": "PROMPT_SUITE D07 — D07 — Low Inventory Report",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "daily-schedule",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow on a daily schedule",
+      "config": {
+        "pollMode": "Every Day",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-inventory-records-external",
+      "nodeTypeId": "http.api-request",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve all inventory records from the external API",
+      "config": {
+        "authType": "None",
+        "method": "GET",
+        "url": "",
+        "options": [],
+        "timeoutSeconds": "30",
+        "pagination": "Follow next link",
+        "queryRows": [],
+        "headers": [],
+        "includeResponse": false,
+        "maxPages": "20"
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "quantity-less-10",
+      "nodeTypeId": "flow-control.filter",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "quantity less_than 10",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:retrieve-inventory-records-external/Quantity}}",
+                "operator": "less_than",
+                "right": "10"
+              }
+            ]
+          }
+        ],
+        "keep": "Matching items"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "convert-filtered-low-stock",
+      "nodeTypeId": "transform.convert-to-file",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Convert the filtered low stock items into a CSV file",
+      "config": {
+        "operation": "Convert to CSV",
+        "fileName": "low_stock_inventory.csv",
+        "columns": [],
+        "options": [],
+        "rowsFrom": "",
+        "delimiter": "Comma (,)",
+        "noHeaderRow": false,
+        "addBom": false,
+        "onePerItem": false,
+        "outputField": "data"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "email-csv-file-purchasing",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Email the CSV file to the purchasing team",
+      "config": {
+        "to": "",
+        "subject": "Low Stock Inventory Report",
+        "emailType": "Text",
+        "message": "Please find attached the list of items with low stock.",
+        "options": [],
+        "cc": "",
+        "bcc": "",
+        "replyTo": "",
+        "senderName": "",
+        "attachmentFields": "{{node:convert-filtered-low-stock/File.Field}}",
+        "tableFrom": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "daily-schedule",
+      "to": "retrieve-inventory-records-external",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-inventory-records-external",
+      "to": "quantity-less-10",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "quantity-less-10",
+      "to": "convert-filtered-low-stock",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "convert-filtered-low-stock",
+      "to": "email-csv-file-purchasing",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

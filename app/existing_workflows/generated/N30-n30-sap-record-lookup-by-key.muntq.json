@@ -1,0 +1,170 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:25:04.456Z",
+  "name": "PROMPT_SUITE N30 — N30 — SAP record lookup by key",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "form-submitted-containing-customer",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a form is submitted containing a customer ID.",
+      "config": {
+        "title": "Customer Credit Check",
+        "fields": [
+          {
+            "label": "Customer ID",
+            "type": "text",
+            "required": true,
+            "options": []
+          }
+        ],
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "read-specific-customer-record",
+      "nodeTypeId": "sap.system",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Read the specific customer record from SAP using the submitted customer ID as the key.",
+      "config": {
+        "odataService": "",
+        "entitySet": "",
+        "operation": "Get records",
+        "record": "{}",
+        "recordKey": "{{node:form-submitted-containing-customer/Form}}"
+      },
+      "credentialType": "sap"
+    },
+    {
+      "key": "credit-limit-50000",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "credit_limit > 50000",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:read-specific-customer-record/CreditLimit}}",
+                "operator": "is greater than",
+                "right": "50000"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-customer-details-credit",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Add the customer details to the credit-review sheet in Google Sheets.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "values": []
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "send-email-notification-finance",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send an email notification to the finance controller.",
+      "config": {
+        "to": "",
+        "subject": "Credit Review Required",
+        "emailType": "Text",
+        "message": "A customer with a credit limit above 50,000 has been added to the credit review sheet."
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "record-customer-checked",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1100,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Record that the customer was checked.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "values": []
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "form-submitted-containing-customer",
+      "to": "read-specific-customer-record",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "read-specific-customer-record",
+      "to": "credit-limit-50000",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "credit-limit-50000",
+      "to": "add-customer-details-credit",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "credit-limit-50000",
+      "to": "record-customer-checked",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "add-customer-details-credit",
+      "to": "send-email-notification-finance",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

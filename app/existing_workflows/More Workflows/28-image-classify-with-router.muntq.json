@@ -1,0 +1,230 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T12:33:01.290Z",
+  "name": "Image - Classify with Router",
+  "nodes": [
+    {
+      "key": "gmail-image",
+      "nodeTypeId": "gmail.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Polls Gmail for image attachments.",
+      "name": "Image email",
+      "config": {
+        "cron": "0 */2 * * *",
+        "labels": [],
+        "filters": [
+          "subject"
+        ],
+        "onError": "Stop scenario",
+        "subject": "expense huh",
+        "pollHour": "9",
+        "pollMode": "Every Minute",
+        "markAsRead": false,
+        "pollMinute": "0",
+        "readStatus": "Unread emails only",
+        "pollWeekday": "Monday",
+        "hasAttachment": true,
+        "pollDayOfMonth": "1",
+        "attachmentTypes": [
+          "image/"
+        ],
+        "downloadAttachments": true
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "classify-image",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Uses file classification for the image attachment.",
+      "name": "Classify image",
+      "config": {
+        "onError": "Stop scenario",
+        "inputType": "File / attachment",
+        "operation": "Classify file (with AI)",
+        "attachmentKey": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "image-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Receipts and product photos are stored; screenshots are ignored.",
+      "name": "Route image label",
+      "config": {
+        "routes": [
+          {
+            "label": "Receipt",
+            "conditions": [
+              {
+                "rules": [
+                  {
+                    "left": "{{node:classify-image/Intelligence.Result.label}}",
+                    "right": "receipt",
+                    "operator": "is equal to"
+                  }
+                ],
+                "combinator": "AND"
+              }
+            ]
+          },
+          {
+            "label": "Product photo",
+            "conditions": [
+              {
+                "rules": [
+                  {
+                    "left": "{{node:classify-image/Intelligence.Result.label}}",
+                    "right": "product_photo",
+                    "operator": "is equal to"
+                  }
+                ],
+                "combinator": "AND"
+              }
+            ]
+          },
+          {
+            "label": "Screenshot",
+            "conditions": [
+              {
+                "rules": [
+                  {
+                    "left": "{{node:classify-image/Intelligence.Result.label}}",
+                    "right": "screenshot",
+                    "operator": "is equal to"
+                  }
+                ],
+                "combinator": "AND"
+              }
+            ]
+          }
+        ],
+        "onError": "Stop scenario"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "expense-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": -80,
+      "laneKey": "Receipt",
+      "note": "Adds receipts to the expense sheet.",
+      "name": "Add receipt to expense sheet",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Label",
+            "{{node:classify-image/Intelligence.Result.label}}"
+          ],
+          [
+            "Confidence",
+            "{{node:classify-image/Intelligence.Result.confidence}}"
+          ],
+          [
+            "Reason",
+            "{{node:classify-image/Intelligence.Result.reason}}"
+          ],
+          [
+            "File Name",
+            "{{node:classify-image/Intelligence.FileName}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Expenses",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "catalogue-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "Product photo",
+      "note": "Adds product photos to the catalogue sheet.",
+      "name": "Add product photo to catalogue",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Label",
+            "{{node:classify-image/Intelligence.Result.label}}"
+          ],
+          [
+            "Confidence",
+            "{{node:classify-image/Intelligence.Result.confidence}}"
+          ],
+          [
+            "Reason",
+            "{{node:classify-image/Intelligence.Result.reason}}"
+          ],
+          [
+            "File Name",
+            "{{node:classify-image/Intelligence.FileName}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Catalogue",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "gmail-image",
+      "to": "classify-image",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-image",
+      "to": "image-router",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "image-router",
+      "to": "expense-sheet",
+      "kind": "ROUTE",
+      "routeLabel": "Receipt",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "image-router",
+      "to": "catalogue-sheet",
+      "kind": "ROUTE",
+      "routeLabel": "Product photo",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

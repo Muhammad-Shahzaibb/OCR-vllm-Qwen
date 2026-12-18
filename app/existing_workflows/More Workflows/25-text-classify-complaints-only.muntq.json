@@ -1,0 +1,124 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T12:06:35.736Z",
+  "name": "Text - Classify complaints only",
+  "nodes": [
+    {
+      "key": "customer-webhook",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Receives a JSON customer message.",
+      "name": "Customer message webhook",
+      "config": {
+        "method": "POST",
+        "options": [],
+        "rawBody": false,
+        "ignoreBots": true,
+        "acceptFiles": false,
+        "ipAllowlist": "",
+        "responseCode": "202 Accepted",
+        "requireHeaders": []
+      },
+      "credentialType": null
+    },
+    {
+      "key": "classify-message",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Labels the message and returns confidence.",
+      "name": "Classify customer message",
+      "config": {
+        "onError": "Stop scenario",
+        "inputType": "Text",
+        "operation": "Classify text (with AI)",
+        "sourceText": "{{node:customer-webhook/Body.message}}",
+        "instruction": "Classify the text as complaint, compliment, or question. Return one label, confidence from 0 to 1, and a short reason."
+      },
+      "credentialType": null
+    },
+    {
+      "key": "complaints-only",
+      "nodeTypeId": "flow-control.filter",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Drops compliments and questions.",
+      "name": "Keep complaints only",
+      "config": {
+        "keep": "Matching items",
+        "conditions": [
+          {
+            "rules": [
+              {
+                "left": "{{node:classify-message/Intelligence.Result.label}}",
+                "right": "complaint",
+                "operator": "is equal to"
+              }
+            ],
+            "combinator": "AND"
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "support-email",
+      "nodeTypeId": "outlook.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Sends only complaint items to support.",
+      "name": "Email support inbox",
+      "config": {
+        "cc": "",
+        "to": "zayanalikhan.developer@gmail.com",
+        "bcc": "",
+        "message": "A customer complaint was received.<br><br>Message: {{node:customer-webhook/Body.message}}<br>Confidence: {{node:classify-message/Intelligence.Result.confidence}}<br>Reason: {{node:classify-message/Intelligence.Result.reason}}",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Customer complaint",
+        "emailType": "HTML",
+        "retryOnFail": true,
+        "saveAsDraft": false,
+        "attachmentFields": ""
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "customer-webhook",
+      "to": "classify-message",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-message",
+      "to": "complaints-only",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "complaints-only",
+      "to": "support-email",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

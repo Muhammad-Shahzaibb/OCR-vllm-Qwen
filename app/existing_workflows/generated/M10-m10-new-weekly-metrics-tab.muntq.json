@@ -1,0 +1,122 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:31:23.328Z",
+  "name": "PROMPT_SUITE M10 — M10 — New Weekly Metrics Tab",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "monday-9-am",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow every Monday at 9 AM.",
+      "config": {
+        "pollMode": "Every Week",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 9 * * 1"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "create-new-tab-named",
+      "nodeTypeId": "google-sheets.create-sheet",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Create a new tab named 'Weekly Metrics' inside the existing performance spreadsheet.",
+      "config": {
+        "title": "Weekly Metrics",
+        "spreadsheetId": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "calculate-last-week-totals",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Calculate last week's totals using a Code node.",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const runAt = $input.first().json.Schedule?.RunAt || new Date();\nconst now = new Date(runAt);\nconst lastMonday = new Date(now);\nlastMonday.setDate(now.getDate() - ((now.getDay() + 7 - 1) % 7) - 7);\nlastMonday.setHours(0, 0, 0, 0);\nconst lastSunday = new Date(lastMonday);\nlastSunday.setDate(lastMonday.getDate() + 6);\nlastSunday.setHours(23, 59, 59, 999);\n\n// Placeholder logic: In a real scenario, this would fetch data from a source.\n// Since no data source is connected, we return a sample structure.\nconst sampleData = {\n  weekStart: lastMonday.toISOString(),\n  weekEnd: lastSunday.toISOString(),\n  totalRevenue: 12500.50,\n  totalOrders: 150,\n  averageOrderValue: 83.34\n};\n\nreturn [{ json: sampleData }];"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-calculated-totals-new",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Add the calculated totals as a new row in the 'Weekly Metrics' tab.",
+      "config": {
+        "sheetName": "Weekly Metrics",
+        "headers": "Yes",
+        "values": [
+          [
+            "Week Start",
+            "{{node:calculate-last-week-totals/0/json/weekStart}}"
+          ],
+          [
+            "Week End",
+            "{{node:calculate-last-week-totals/0/json/weekEnd}}"
+          ],
+          [
+            "Total Revenue",
+            "{{node:calculate-last-week-totals/0/json/totalRevenue}}"
+          ],
+          [
+            "Total Orders",
+            "{{node:calculate-last-week-totals/0/json/totalOrders}}"
+          ],
+          [
+            "Average Order Value",
+            "{{node:calculate-last-week-totals/0/json/averageOrderValue}}"
+          ]
+        ],
+        "spreadsheetId": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "monday-9-am",
+      "to": "create-new-tab-named",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "create-new-tab-named",
+      "to": "calculate-last-week-totals",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "calculate-last-week-totals",
+      "to": "add-calculated-totals-new",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:26:28.211Z",
+  "name": "PROMPT_SUITE X25 — X25 — Text · Classify",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "receive-customer-message-webhook",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Receive the customer message via webhook",
+      "config": {
+        "method": "POST",
+        "responseCode": "202 Accepted",
+        "ignoreBots": true,
+        "options": [],
+        "acceptFiles": false,
+        "rawBody": false
+      },
+      "credentialType": null
+    },
+    {
+      "key": "classify-customer-message-muntq",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Classify the customer message using Muntq AI",
+      "config": {
+        "inputType": "Text",
+        "operation": "Classify file (with AI)",
+        "instruction": "Classify the customer message as a complaint, compliment, or question. Provide a confidence score between 0 and 1.",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:receive-customer-message-webhook/Body}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "label-equals-complaint",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "label equals complaint",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify-customer-message-muntq/Intelligence.Result.label}}",
+                "operator": "is equal to",
+                "right": "complaint"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-complaint-message-outlook",
+      "nodeTypeId": "outlook.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send the complaint message to the Outlook support inbox",
+      "config": {
+        "to": "",
+        "subject": "Customer Complaint: {{node:receive-customer-message-webhook/Body}}",
+        "message": "A customer complaint has been received.\n\nMessage: {{node:receive-customer-message-webhook/Body}}\n\nClassification: {{node:classify-customer-message-muntq/Intelligence.Result}}",
+        "options": [],
+        "emailType": "HTML",
+        "saveAsDraft": false
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "receive-customer-message-webhook",
+      "to": "classify-customer-message-muntq",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-customer-message-muntq",
+      "to": "label-equals-complaint",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "label-equals-complaint",
+      "to": "send-complaint-message-outlook",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

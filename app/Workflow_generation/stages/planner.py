@@ -18,6 +18,7 @@ from typing import Any, Sequence
 
 from ..catalog.manager import NodeCatalogManager
 from ..config import WorkflowSettings
+from ..examples import iter_examples
 from ..llm import StructuredLLM, StructuredOutputError
 from ..prompts import PLANNER_SYSTEM, build_planner_user
 from ..retrieval.engine import RetrievalResult
@@ -284,11 +285,7 @@ def load_example_shapes(
         return []
     ranked_shapes: list[tuple[float, dict[str, Any]]] = []
     prompt_terms = words(prompt)
-    for path in sorted(directory.glob("*.json")):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
+    for path, data in iter_examples(directory):
         nodes = data.get("nodes") or []
         edges = data.get("edges") or []
         if catalog is not None:
@@ -451,11 +448,19 @@ def repair_plan(
                 break
         triggers = [n for n in plan.nodes if n.role == "trigger"]
 
-    # A node carrying a `condition` but no routes is a branch whose routes were
-    # dropped (or never emitted).  Recover them from `next` before the
-    # reachability pass, otherwise the whole branch silently collapses.
+    # A REAL branch node carrying a `condition` but no routes is a branch whose
+    # routes were dropped (or never emitted).  Recover them from `next` before
+    # the reachability pass, otherwise the whole branch silently collapses.
+    # A pass-through host (the filter node) has no branch outputs by design:
+    # its `next` IS the main path and must stay a plain edge.
     for node in plan.nodes:
-        if node.condition and not node.routes and node.next:
+        entry = catalog.get(node.node_type_id) or {}
+        if (
+            node.condition
+            and not node.routes
+            and node.next
+            and entry.get("branching")
+        ):
             labels = catalog.branching_labels(node.node_type_id) or ["true", "false"]
             recovered = [
                 PlanRoute(label=labels[i], order=i, next=target)
@@ -553,6 +558,13 @@ def repair_plan(
 
         if node.role == "condition" or node.routes:
             node.role = "condition"
+            entry = catalog.get(node.node_type_id) or {}
+            if not entry.get("branching"):
+                # Pass-through host (the filter node): no branch outputs to
+                # align — its `next` successor is the main path, and the node
+                # must not be dropped for "missing" routes it never has.
+                node.routes = []
+                continue
             aligned = _align_route_labels(node, catalog, settings, issues)
             if aligned:
                 node.routes = aligned
@@ -698,11 +710,41 @@ def _align_route_labels(
     settings: WorkflowSettings,
     issues: list[str],
 ) -> list[PlanRoute]:
-    labels = catalog.branching_labels(node.node_type_id)
     entry = catalog.get(node.node_type_id)
+    branching = entry.get("branching") if isinstance(entry, dict) else None
+    branching = branching if isinstance(branching, dict) else {}
+    conditions_per_route = branching.get("routing") == "conditions-per-route"
+
+    routes = [r for r in node.routes]
+    if not routes:
+        issues.append(f"Condition node {node.id} had no usable routes.")
+        return []
+
+    if conditions_per_route:
+        # A router's labels are chosen by the plan (reference exports use
+        # semantic labels: Gold/Silver/Manual) — the catalog declares none, so
+        # nothing to align against; only enforce uniqueness and order.
+        aligned: list[PlanRoute] = []
+        seen: set[str] = set()
+        for idx, route in enumerate(routes):
+            label = (route.label or "").strip() or f"Route {idx + 1}"
+            base, n = label, 1
+            while label in seen:
+                n += 1
+                label = f"{base}-{n}"
+            if label != route.label:
+                issues.append(
+                    f"Route label '{route.label}' on {node.id} was duplicated or empty; "
+                    f"renamed to '{label}'."
+                )
+            seen.add(label)
+            aligned.append(PlanRoute(label=label, order=len(aligned), next=route.next))
+        return aligned
+
+    labels = catalog.branching_labels(node.node_type_id)
     if labels is None:
         if isinstance(entry, dict) and isinstance(entry.get("branching"), dict):
-            # e.g. flow-control.router declares no routeLabels and no example uses it
+            # e.g. a branching node that declares no routeLabels
             labels = list(settings.router_labels)
             issues.append(
                 f"{node.node_type_id} declares no route labels in the catalog; using the "
@@ -714,12 +756,7 @@ def _align_route_labels(
                 f"{node.node_type_id} does not declare branching; fell back to {labels}."
             )
 
-    routes = [r for r in node.routes]
-    if not routes:
-        issues.append(f"Condition node {node.id} had no usable routes.")
-        return []
-
-    aligned: list[PlanRoute] = []
+    aligned = []
     for idx, route in enumerate(routes):
         label = route.label
         if label not in labels:

@@ -1,0 +1,330 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T11:05:44.127Z",
+  "name": "Support SLA composite",
+  "nodes": [
+    {
+      "key": "support-form",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Collects the support case details.",
+      "name": "Support case form",
+      "config": {
+        "path": "support-case",
+        "intro": "Describe the problem so the support team can respond.",
+        "title": "Submit a support case",
+        "fields": [
+          {
+            "type": "Short text",
+            "label": "Case_ID",
+            "content": "",
+            "options": [],
+            "multiple": false,
+            "required": true,
+            "placeholder": "CASE-1001",
+            "defaultValue": "",
+            "presentation": "Menu"
+          },
+          {
+            "type": "Choice",
+            "label": "Severity",
+            "content": "",
+            "options": [
+              "Critical",
+              "High",
+              "Medium",
+              "Low"
+            ],
+            "multiple": false,
+            "required": true,
+            "placeholder": "",
+            "defaultValue": "",
+            "presentation": "Menu"
+          },
+          {
+            "type": "Long text",
+            "label": "Description",
+            "content": "",
+            "options": [],
+            "multiple": false,
+            "required": true,
+            "placeholder": "Describe the issue and its impact.",
+            "defaultValue": "",
+            "presentation": "Menu"
+          }
+        ],
+        "message": "Your support case has been submitted.",
+        "options": [],
+        "customCss": "",
+        "afterSubmit": "Show a message",
+        "buttonLabel": "Submit case",
+        "ipAllowlist": "",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-case",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Extracts the case ID, severity, and description.",
+      "name": "Extract support case",
+      "config": {
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"case_id\": { \"type\": \"string\" },\n    \"severity\": { \"type\": \"string\" },\n    \"description\": { \"type\": \"string\" }\n  },\n  \"required\": [\"case_id\", \"severity\", \"description\"]\n}",
+        "onError": "Stop scenario",
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "sourceText": "Case ID: {{node:support-form/Form.Case_ID}}\nSeverity: {{node:support-form/Form.Severity}}\nDescription: {{node:support-form/Form.Description}}",
+        "instruction": "Extract the support case ID, severity, and description. Normalize severity to Critical, High, Medium, or Low.",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "critical-if",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Critical cases take the approval branch.",
+      "name": "Is the case critical?",
+      "config": {
+        "onError": "Stop scenario",
+        "conditions": [
+          {
+            "rules": [
+              {
+                "left": "{{node:extract-case/Intelligence.Result.severity}}",
+                "right": "Critical",
+                "operator": "is equal to"
+              }
+            ],
+            "combinator": "AND"
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "join-paths",
+      "nodeTypeId": "flow-control.join",
+      "position": 6,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Merges critical and non-critical paths.",
+      "name": "Join support paths",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "sla-countdown",
+      "nodeTypeId": "code.run-code",
+      "position": 7,
+      "x": 2120,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Calculates the SLA countdown from severity.",
+      "name": "Compute SLA countdown",
+      "config": {
+        "mode": "Run Once for All Items",
+        "jsCode": "const hoursBySeverity = { Critical: 1, High: 4, Medium: 8, Low: 24 };\nconst now = Date.now();\n\nreturn $input.all().map((item) => {\n  const result = item.json.Intelligence?.Result ?? {};\n  const severity = String(result.severity ?? 'Low');\n  const hours = hoursBySeverity[severity] ?? 24;\n  const deadline = new Date(now + hours * 60 * 60 * 1000);\n  const remainingMs = deadline.getTime() - Date.now();\n  const remainingMinutes = Math.max(0, Math.ceil(remainingMs / 60000));\n\n  return {\n    json: {\n      ...item.json,\n      SLA: {\n        Severity: severity,\n        Deadline: deadline.toISOString(),\n        RemainingMinutes: remainingMinutes,\n        Countdown: `${Math.floor(remainingMinutes / 60)}h ${remainingMinutes % 60}m`\n      }\n    }\n  };\n});",
+        "onError": "Stop scenario",
+        "language": "JavaScript"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-support-case",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 8,
+      "x": 2460,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Adds the support case and SLA countdown.",
+      "name": "Add case to support sheet",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Case ID",
+            "{{node:extract-case/Intelligence.Result.case_id}}"
+          ],
+          [
+            "Severity",
+            "{{node:extract-case/Intelligence.Result.severity}}"
+          ],
+          [
+            "Description",
+            "{{node:extract-case/Intelligence.Result.description}}"
+          ],
+          [
+            "SLA Deadline",
+            "{{node:sla-countdown/SLA.Deadline}}"
+          ],
+          [
+            "SLA Countdown",
+            "{{node:sla-countdown/SLA.Countdown}}"
+          ],
+          [
+            "Remaining Minutes",
+            "{{node:sla-countdown/SLA.RemainingMinutes}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Support Cases",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "non-critical-pass",
+      "nodeTypeId": "code.run-code",
+      "position": 5,
+      "x": 1780,
+      "y": 300,
+      "laneKey": "false",
+      "note": "Passes non-critical cases to the Join without approval.",
+      "name": "Skip approval",
+      "config": {
+        "mode": "Run Once for All Items",
+        "jsCode": "return $input.all();",
+        "onError": "Stop scenario",
+        "language": "JavaScript"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "emergency-approval",
+      "nodeTypeId": "flow-control.approval",
+      "position": 3,
+      "x": 1100,
+      "y": -80,
+      "laneKey": "true",
+      "note": "Pauses critical cases for emergency-fix approval.",
+      "name": "Emergency fix approval",
+      "config": {
+        "onError": "Stop scenario",
+        "waitTab": "Approval",
+        "notifyEmail": "zayan.ali@qbscocloud.net",
+        "approvalScope": "Entire batch",
+        "approvalFields": "Case ID = Intelligence.Result.case_id\nSeverity = Intelligence.Result.severity\nDescription = Intelligence.Result.description",
+        "approvalMessage": "Approve the emergency fix for this critical support case."
+      },
+      "credentialType": null
+    },
+    {
+      "key": "notify-on-call",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": -80,
+      "laneKey": "true",
+      "note": "Emails the on-call engineer after approval.",
+      "name": "Notify on-call engineer",
+      "config": {
+        "cc": "",
+        "to": "zayan.ali@qbscocloud.net",
+        "bcc": "",
+        "message": "An emergency fix was approved.\n\nCase ID: {{node:extract-case/Intelligence.Result.case_id}}\nSeverity: {{node:extract-case/Intelligence.Result.severity}}\nDescription: {{node:extract-case/Intelligence.Result.description}}",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Emergency fix approved: {{node:extract-case/Intelligence.Result.case_id}}",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "support-form",
+      "to": "extract-case",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-case",
+      "to": "critical-if",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "critical-if",
+      "to": "emergency-approval",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "emergency-approval",
+      "to": "notify-on-call",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "notify-on-call",
+      "to": "join-paths",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "critical-if",
+      "to": "non-critical-pass",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "non-critical-pass",
+      "to": "join-paths",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "join-paths",
+      "to": "sla-countdown",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "sla-countdown",
+      "to": "add-support-case",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

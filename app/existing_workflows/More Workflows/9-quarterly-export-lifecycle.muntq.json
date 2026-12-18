@@ -1,0 +1,299 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Quarterly Export Lifecycle",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "quarter-end",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Run at quarter end",
+      "note": "Verify that your scheduler supports L in the day-of-month field; otherwise use a month-end schedule plus a last-day check.",
+      "config": {
+        "pollMode": "Custom (Cron)",
+        "pollHour": "23",
+        "pollMinute": "59",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "31",
+        "cron": "59 23 L 3,6,9,12 *"
+      }
+    },
+    {
+      "key": "create-temp-export",
+      "nodeTypeId": "google-sheets.create-spreadsheet",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Create temporary export workbook",
+      "note": "Creates a disposable spreadsheet; only this newly created file is deleted at the end.",
+      "credentialType": "google-oauth",
+      "config": {
+        "title": "Quarterly Export Temporary",
+        "firstSheetName": "Export Records"
+      }
+    },
+    {
+      "key": "read-completed-import",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Read completed-import tab",
+      "note": "Configure the SOURCE spreadsheet ID. The workflow never deletes or edits this source.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Completed Import",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "0",
+        "returnRows": "First rows"
+      }
+    },
+    {
+      "key": "export-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Export and stage temporary copy",
+      "config": {
+        "routes": [
+          {
+            "label": "CSV",
+            "conditions": []
+          },
+          {
+            "label": "TemporaryCopy",
+            "conditions": []
+          }
+        ]
+      }
+    },
+    {
+      "key": "flatten-export-rows",
+      "nodeTypeId": "code.run-code",
+      "position": 4,
+      "x": 1360,
+      "y": 60,
+      "laneKey": "CSV",
+      "name": "Flatten spreadsheet row data for CSV conversion",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "return $input.all().map((item) => ({ json: item.json.Sheet_Data ?? item.json }));"
+      }
+    },
+    {
+      "key": "convert-csv",
+      "nodeTypeId": "transform.convert-to-file",
+      "position": 5,
+      "x": 1680,
+      "y": 60,
+      "laneKey": "CSV",
+      "name": "Convert completed-import rows to CSV",
+      "config": {
+        "operation": "Convert to CSV",
+        "fileName": "completed-import-quarterly",
+        "columns": [],
+        "base64": "",
+        "options": [],
+        "rowsFrom": "",
+        "delimiter": "Comma (,)",
+        "noHeaderRow": false,
+        "addBom": false,
+        "sheetName": "",
+        "compact": false,
+        "onePerItem": false,
+        "mimeType": "",
+        "outputField": "data"
+      }
+    },
+    {
+      "key": "email-quarterly-csv",
+      "nodeTypeId": "gmail.send-message",
+      "position": 6,
+      "x": 2000,
+      "y": 60,
+      "laneKey": "CSV",
+      "name": "Email CSV to data owner",
+      "note": "Replace the data owner address.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "data-owner@example.com",
+        "subject": "Quarterly completed-import export",
+        "emailType": "Text",
+        "message": "The quarterly CSV export is attached.",
+        "options": [],
+        "attachmentFields": "data"
+      }
+    },
+    {
+      "key": "serialize-temp-record",
+      "nodeTypeId": "code.run-code",
+      "position": 7,
+      "x": 2320,
+      "y": 220,
+      "laneKey": "TemporaryCopy",
+      "name": "Serialize each source row for temporary workbook",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "return $input.all().map((item) => ({\n  json: { RecordJSON: JSON.stringify(item.json.Sheet_Data ?? item.json) },\n}));"
+      }
+    },
+    {
+      "key": "copy-temp-record",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 8,
+      "x": 2640,
+      "y": 220,
+      "laneKey": "TemporaryCopy",
+      "name": "Copy row to temporary workbook",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "{{node:create-temp-export/Spreadsheet.Id}}",
+        "sheetName": "Export Records",
+        "headers": "No",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "Record",
+            "{{node:serialize-temp-record/RecordJSON}}"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "export-join",
+      "nodeTypeId": "flow-control.join",
+      "position": 9,
+      "x": 2960,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Wait for email and temporary copy",
+      "config": {}
+    },
+    {
+      "key": "collapse-cleanup-input",
+      "nodeTypeId": "code.run-code",
+      "position": 10,
+      "x": 3280,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Collapse export results before cleanup",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "return [{ json: { ReadyToDelete: true } }];"
+      }
+    },
+    {
+      "key": "delete-temp-export",
+      "nodeTypeId": "google-sheets.delete-spreadsheet",
+      "position": 11,
+      "x": 3600,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Move temporary workbook to trash",
+      "note": "Only the workbook created at the start of this run is removed. The source spreadsheet is untouched.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "{{node:create-temp-export/Spreadsheet.Id}}",
+        "deleteMode": "Move to trash"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "quarter-end",
+      "to": "create-temp-export",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "create-temp-export",
+      "to": "read-completed-import",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "read-completed-import",
+      "to": "export-router",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "export-router",
+      "to": "flatten-export-rows",
+      "kind": "ROUTE",
+      "routeLabel": "CSV",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "flatten-export-rows",
+      "to": "convert-csv",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "convert-csv",
+      "to": "email-quarterly-csv",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "export-router",
+      "to": "serialize-temp-record",
+      "kind": "ROUTE",
+      "routeLabel": "TemporaryCopy",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "serialize-temp-record",
+      "to": "copy-temp-record",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "email-quarterly-csv",
+      "to": "export-join",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "copy-temp-record",
+      "to": "export-join",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "export-join",
+      "to": "collapse-cleanup-input",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "collapse-cleanup-input",
+      "to": "delete-temp-export",
+      "kind": "MAIN",
+      "conditions": null
+    }
+  ]
+}

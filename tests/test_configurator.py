@@ -53,14 +53,14 @@ def _plan_with(node_type_id: str, node_id: str = "s1", **node_kwargs) -> Workflo
 class TestPrecedence:
     def test_preset_beats_the_llm_proposal(self, catalog, settings):
         plan = _plan_with("muntq.ai-operation", name="extract")
-        plan.node("s1").preset_config = {"operation": "Summarize"}
+        plan.node("s1").preset_config = {"operation": "Summarize (with AI)"}
         llm = FakeLLM(
             ConfigurationBatch=ConfigurationBatch(
-                nodes=[NodeConfigProposal(step_id="s1", config={"operation": "Classify"})]
+                nodes=[NodeConfigProposal(step_id="s1", config={"operation": "Classify file (with AI)"})]
             )
         )
         outcome = _run(llm, plan, catalog, settings)
-        assert outcome.configs["s1"]["operation"] == "Summarize"
+        assert outcome.configs["s1"]["operation"] == "Summarize (with AI)"
 
     def test_proposal_is_used_when_no_preset_exists(self, catalog, settings):
         plan = _plan_with("muntq.ai-operation", name="extract")
@@ -68,14 +68,15 @@ class TestPrecedence:
             ConfigurationBatch=ConfigurationBatch(
                 nodes=[
                     NodeConfigProposal(
-                        step_id="s1", config={"operation": "Classify", "labels": "invoice"}
+                        step_id="s1",
+                        config={"operation": "Classify file (with AI)", "instruction": "invoice only"},
                     )
                 ]
             )
         )
         outcome = _run(llm, plan, catalog, settings)
-        assert outcome.configs["s1"]["operation"] == "Classify"
-        assert outcome.configs["s1"]["labels"] == "invoice"
+        assert outcome.configs["s1"]["operation"] == "Classify file (with AI)"
+        assert outcome.configs["s1"]["instruction"] == "invoice only"
 
     def test_unknown_keys_are_dropped(self, catalog, settings):
         plan = _plan_with("muntq.ai-operation", name="extract")

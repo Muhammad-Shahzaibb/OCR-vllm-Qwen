@@ -1,0 +1,154 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:30:03.659Z",
+  "name": "PROMPT_SUITE N31 — N31 — Gmail message search mid-flow",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-order-webhook-received",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a new order webhook is received",
+      "config": {
+        "method": "POST",
+        "responseCode": "202 Accepted",
+        "ignoreBots": true,
+        "options": [],
+        "acceptFiles": false,
+        "rawBody": false
+      },
+      "credentialType": null
+    },
+    {
+      "key": "search-gmail-latest-unread",
+      "nodeTypeId": "gmail.get-email",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Search Gmail for the latest unread email from the customer with subject 'Order confirmation'",
+      "config": {
+        "target": "Search",
+        "subject": "Order confirmation",
+        "readStatus": "Unread emails only",
+        "hasAttachment": false,
+        "includeSpamTrash": false,
+        "returnAll": false,
+        "limit": "1",
+        "downloadAttachments": false
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "email-found-equals-true",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "email_found equals true",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:search-gmail-latest-unread/Message.Id}}",
+                "operator": "is not empty",
+                "right": ""
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "save-message-id-sender",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Save the message ID, sender, and subject of the found email as a new row in Google Sheets",
+      "config": {
+        "headers": "Yes",
+        "values": [
+          [
+            "Message ID",
+            "{{node:search-gmail-latest-unread/Message.Id}}"
+          ],
+          [
+            "Sender",
+            "{{node:search-gmail-latest-unread/Message.From}}"
+          ],
+          [
+            "Subject",
+            "{{node:search-gmail-latest-unread/Message.Subject}}"
+          ]
+        ],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "notify-operations-team-matching",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1100,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Notify the operations team that no matching email was found",
+      "config": {
+        "subject": "No matching order confirmation email found",
+        "emailType": "Text",
+        "message": "The workflow could not find a matching unread email with subject 'Order confirmation' for the new order. Please investigate manually.",
+        "to": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-order-webhook-received",
+      "to": "search-gmail-latest-unread",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "search-gmail-latest-unread",
+      "to": "email-found-equals-true",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "email-found-equals-true",
+      "to": "save-message-id-sender",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "email-found-equals-true",
+      "to": "notify-operations-team-matching",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

@@ -1,0 +1,257 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:22:01.098Z",
+  "name": "PROMPT_SUITE M03 — M03 — Delayed Approval with Wait",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "travel-request-form-submitted",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a travel request form is submitted",
+      "config": {
+        "title": "Travel Request",
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-requester-name-department",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract requester's name, department, destination, and dates from the form data",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"name\": { \"type\": \"string\" },\n    \"department\": { \"type\": \"string\" },\n    \"destination\": { \"type\": \"string\" },\n    \"dates\": { \"type\": \"string\" }\n  },\n  \"required\": [\"name\", \"department\", \"destination\", \"dates\"]\n}",
+        "sourceText": "{{node:travel-request-form-submitted/Form}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-travel-request-approval",
+      "nodeTypeId": "flow-control.approval",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Send the travel request for approval",
+      "config": {
+        "approvalScope": "Entire batch",
+        "notifyEmail": "",
+        "approvalMessage": "Please review the travel request.",
+        "approvalFields": "Intelligence.Result"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "pause-workflow-2-days",
+      "nodeTypeId": "flow-control.wait",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Pause the workflow for 2 days",
+      "config": {
+        "waitMode": "For a time",
+        "waitDays": "2",
+        "waitHours": "0",
+        "waitMinutes": "0",
+        "scheduleCadence": "Daily",
+        "dailyTime": "12:00",
+        "timezone": "UTC",
+        "scheduleDayOfMonth": "1",
+        "scheduleMonth": "January",
+        "scheduleDay": "1"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-reminder-email-approver",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Send a reminder email to the approver",
+      "config": {
+        "to": "",
+        "subject": "Reminder: Travel Request Approval Pending",
+        "emailType": "Text",
+        "message": "This is a reminder that a travel request is awaiting your approval."
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "approval-status-equals-approved",
+      "nodeTypeId": "flow-control.if",
+      "position": 5,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "approval_status equals approved",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:send-travel-request-approval/Approval.Decision}}",
+                "operator": "is equal to",
+                "right": "Approved"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-approved-travel-request",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 6,
+      "x": 2120,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Add the approved travel request to Google Sheets",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Travel Requests",
+        "headers": "Yes",
+        "values": [
+          [
+            "Name",
+            "{{node:extract-requester-name-department/Intelligence.Result}}"
+          ],
+          [
+            "Department",
+            "{{node:extract-requester-name-department/Intelligence.Result}}"
+          ],
+          [
+            "Destination",
+            "{{node:extract-requester-name-department/Intelligence.Result}}"
+          ],
+          [
+            "Dates",
+            "{{node:extract-requester-name-department/Intelligence.Result}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "notify-requester-email-request",
+      "nodeTypeId": "gmail.send-message",
+      "position": 7,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Notify the requester by email that the request is approved",
+      "config": {
+        "emailType": "Text",
+        "to": "",
+        "subject": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "notify-requester-email-rejection",
+      "nodeTypeId": "gmail.send-message",
+      "position": 8,
+      "x": 2120,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Notify the requester by email with the rejection reason",
+      "config": {
+        "emailType": "Text",
+        "to": "",
+        "subject": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "travel-request-form-submitted",
+      "to": "extract-requester-name-department",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-requester-name-department",
+      "to": "send-travel-request-approval",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "send-travel-request-approval",
+      "to": "pause-workflow-2-days",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "pause-workflow-2-days",
+      "to": "send-reminder-email-approver",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "send-reminder-email-approver",
+      "to": "approval-status-equals-approved",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "send-reminder-email-approver",
+      "to": "notify-requester-email-request",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "approval-status-equals-approved",
+      "to": "add-approved-travel-request",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "approval-status-equals-approved",
+      "to": "notify-requester-email-rejection",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

@@ -43,6 +43,14 @@ CONCEPTS: dict[str, set[str]] = {
     "fetch": {"get", "read", "email", "message", "inbox"},
     "get": {"get", "read", "email", "message"},
     "retrieve": {"get", "read", "fetch", "query", "request", "records", "list"},
+    # "Aggregate the sales rows into total revenue and order count per region"
+    # shares only the word "aggregate" with the Aggregate node's own copy —
+    # without this bridge the step scored below the resolution gate.
+    "aggregate": {"combine", "combined", "item", "items", "group", "total",
+                  "sum", "count", "average", "merge", "aggregate"},
+    "total": {"combine", "aggregate", "sum", "count", "item"},
+    "sum": {"combine", "aggregate", "item"},
+    "count": {"combine", "aggregate", "item"},
     "update": {"update", "edit", "row", "rows", "status", "write", "change"},
     "approval": {"approval", "approve", "person", "review", "decision"},
     "classification": {"label", "category", "classify"},
@@ -62,6 +70,12 @@ CONCEPTS: dict[str, set[str]] = {
     "check": {"condition", "branch", "tests", "true", "false"},
     "condition": {"condition", "branch", "tests"},
     "branch": {"branch", "condition", "true", "false"},
+    # multi-way routing: "route the order by tier" must reach the Router node
+    # ("Router / Conditional Branching — Routes each item down every lane").
+    "route": {"router", "routes", "branch", "condition", "lane", "switch"},
+    "router": {"route", "routes", "router", "branch", "condition", "lane", "switch"},
+    "switch": {"router", "route", "branch", "condition"},
+    "lane": {"router", "route", "branch"},
     "schedule": {"schedule", "cron"},
     "webhook": {"webhook", "request"},
     "api": {"api", "request", "http"},

@@ -1,0 +1,240 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "MUNTQ-Drafted Support Responses",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "ticket-form",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Submit support ticket",
+      "config": {
+        "title": "Support ticket",
+        "path": "support-ticket",
+        "intro": "Tell us what happened and whether the issue is urgent.",
+        "fields": [
+          {
+            "label": "CustomerName",
+            "type": "Short text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "CustomerEmail",
+            "type": "Email",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "TicketText",
+            "type": "Long text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Urgent",
+            "type": "Dropdown",
+            "required": true,
+            "options": [
+              "Yes",
+              "No"
+            ]
+          }
+        ],
+        "buttonLabel": "Submit ticket",
+        "afterSubmit": "Show a message",
+        "message": "Your ticket has been sent to support.",
+        "options": []
+      }
+    },
+    {
+      "key": "extract-ticket",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Extract ticket details",
+      "note": "Connect and configure the MUNTQ AI provider before running.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "sourceText": "Customer: {{node:ticket-form/Form.CustomerName}}. Email: {{node:ticket-form/Form.CustomerEmail}}. Urgent: {{node:ticket-form/Form.Urgent}}. Ticket: {{node:ticket-form/Form.TicketText}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"topic\": {\n      \"type\": \"string\"\n    },\n    \"summary\": {\n      \"type\": \"string\"\n    },\n    \"urgency\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"urgent\",\n        \"normal\"\n      ]\n    }\n  },\n  \"required\": [\n    \"topic\",\n    \"summary\",\n    \"urgency\"\n  ],\n  \"additionalProperties\": false\n}",
+        "instruction": "Extract the ticket topic and summary. Mark urgent only when the submitted urgency is Yes or the issue clearly describes an active outage or time-critical blocker.",
+        "failOnInvalidSchema": true
+      }
+    },
+    {
+      "key": "draft-response",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Draft a suggested response",
+      "note": "Connect and configure the MUNTQ AI provider before running.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Rewrite (with AI)",
+        "sourceText": "{{node:ticket-form/Form.TicketText}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"response\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"response\"\n  ],\n  \"additionalProperties\": false\n}",
+        "style": "Write a concise, empathetic suggested response for a support agent to review. Do not promise refunds, policy exceptions, or unverified fixes.",
+        "attachmentKey": ""
+      }
+    },
+    {
+      "key": "ticket-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Email every draft and check urgent queue",
+      "config": {
+        "routes": [
+          {
+            "label": "DraftEmail",
+            "conditions": []
+          },
+          {
+            "label": "UrgentCheck",
+            "conditions": []
+          }
+        ]
+      }
+    },
+    {
+      "key": "email-agent-draft",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1360,
+      "y": 60,
+      "laneKey": "DraftEmail",
+      "name": "Email suggested response to support agent",
+      "note": "Replace the support agent address. This emails a draft, not the customer.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "support-agent@example.com",
+        "subject": "Suggested response for {{node:extract-ticket/Intelligence.Result.topic}}",
+        "emailType": "Text",
+        "message": "Ticket from {{node:ticket-form/Form.CustomerName}} ({{node:ticket-form/Form.CustomerEmail}})\n\nSummary: {{node:extract-ticket/Intelligence.Result.summary}}\n\nSuggested response for review:\n{{node:draft-response/Intelligence.Result}}",
+        "options": [],
+        "attachmentFields": ""
+      }
+    },
+    {
+      "key": "urgent-check",
+      "nodeTypeId": "flow-control.if",
+      "position": 5,
+      "x": 1680,
+      "y": 220,
+      "laneKey": "UrgentCheck",
+      "name": "Is the submitted ticket urgent?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:ticket-form/Form.Urgent}}",
+                "operator": "is equal to",
+                "right": "Yes"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "key": "add-urgent-ticket",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 6,
+      "x": 2000,
+      "y": 380,
+      "laneKey": "true",
+      "name": "Add urgent ticket to urgent sheet",
+      "note": "Configure the urgent-tickets spreadsheet and headers.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Urgent Tickets",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "Customer",
+            "{{node:ticket-form/Form.CustomerName}}"
+          ],
+          [
+            "Email",
+            "{{node:ticket-form/Form.CustomerEmail}}"
+          ],
+          [
+            "Topic",
+            "{{node:extract-ticket/Intelligence.Result.topic}}"
+          ],
+          [
+            "Summary",
+            "{{node:extract-ticket/Intelligence.Result.summary}}"
+          ],
+          [
+            "Ticket Text",
+            "{{node:ticket-form/Form.TicketText}}"
+          ]
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "ticket-form",
+      "to": "extract-ticket",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "extract-ticket",
+      "to": "draft-response",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "draft-response",
+      "to": "ticket-router",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "ticket-router",
+      "to": "email-agent-draft",
+      "kind": "ROUTE",
+      "routeLabel": "DraftEmail",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "ticket-router",
+      "to": "urgent-check",
+      "kind": "ROUTE",
+      "routeLabel": "UrgentCheck",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "urgent-check",
+      "to": "add-urgent-ticket",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

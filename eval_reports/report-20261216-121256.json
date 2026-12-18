@@ -1,0 +1,91 @@
+{
+  "generated_at": "2026-12-16T12:12:56+00:00",
+  "aggregate": {
+    "prompts": 2,
+    "scored": 1,
+    "mean_f1": 1.2,
+    "exact_rate": 1.0,
+    "trigger_rate": 1.0,
+    "valid_rate": 0.0,
+    "mean_nodes": 6.0
+  },
+  "results": [
+    {
+      "id": "D02",
+      "title": "D02 — Daily Sales Target Report",
+      "prompt": "Every weekday at 8 AM, retrieve the latest sales records from Google Sheets. Use a Code node to calculate the total sales amount. If the total is greater than 100,000, send the sales manager an email saying the target was achieved. Otherwise, send an email reporting the actual sales amount and shortfall.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "code.run-code",
+        "flow-control.if",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 70.1,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "code.run-code",
+        "flow-control.if",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s4: Condition 'total sales amount > 100000' tests 's3' which declares no outputs; its branch rules were not configured.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'latest sales records' implies fetching the most recent data available in the sheet.",
+        "assumption: The email application is generic, as no specific email provider (e.g., Outlook, Gmail) was named, so Gmail is used as the default available email capability.",
+        "assumption: The condition 'greater than 100,000' is a strict inequality, meaning exactly 100,000 would trigger the 'otherwise' branch.",
+        "assumption: The 'Code node' is a specific type of node in the automation platform (e.g., n8n) used for custom logic.",
+        "assumption: The email application is generic, as no specific email provider (e.g., Outlook, Gmail) was named.",
+        "config: assumption: The sales amount in the Google Sheet is stored in a column named 'amount'.",
+        "config: assumption: The 'Last rows' option in Google Sheets is used to fetch the most recent records.",
+        "config: assumption: The platform supports arithmetic operations within template strings for the email message in step s6.",
+        "config: s6: malformed reference '{{100000 - node:s3/total}}' removed.",
+        "error: retrieve_nodes: 'WorkflowGenerationOptions' object has no attribute 'get'"
+      ],
+      "scores": {
+        "precision": 1.2,
+        "recall": 1.2,
+        "f1": 1.2,
+        "exact": true,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D02-d02-daily-sales-target-report.muntq.json",
+      "keys": [
+        "start-the-workflow-every-weekday-at-8-am",
+        "retrieve-the-latest-sales-records-from-google-sh",
+        "calculate-the-total-sales-amount-from-the-record",
+        "total-sales-amount-100000",
+        "send-an-email-to-the-sales-manager-stating-the-t",
+        "send-an-email-to-the-sales-manager-reporting-the"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "M10",
+      "title": "M10 — New Weekly Metrics Tab",
+      "prompt": "Every Monday at 9 AM, create a new tab called \"Weekly Metrics\" inside the existing performance spreadsheet, calculate last week's totals with a Code node, and add the totals as a new row in that tab.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.create-sheet",
+        "code.run-code",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 48.1,
+      "status": "error",
+      "actual": [],
+      "validation_errors": [],
+      "notes": [
+        "UnboundLocalError: cannot access local variable 'final' where it is not associated with a value"
+      ],
+      "scores": null,
+      "workflow_file": null
+    }
+  ]
+}

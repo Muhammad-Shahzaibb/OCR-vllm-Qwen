@@ -1,0 +1,431 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Nightly SAP Customer Sync",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "nightly-trigger",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Run nightly at 11 PM",
+      "config": {
+        "pollMode": "Every Day",
+        "pollHour": "23",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 23 * * *"
+      }
+    },
+    {
+      "key": "create-credit-queue",
+      "nodeTypeId": "google-sheets.create-spreadsheet",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Create Credit Review Queue",
+      "note": "Creates a new spreadsheet on each run. Set sharing/retention policies for the connected Google account.",
+      "credentialType": "google-oauth",
+      "config": {
+        "title": "Credit Review Queue",
+        "firstSheetName": "Credit Review Queue"
+      }
+    },
+    {
+      "key": "add-queue-headers",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Write queue column headings",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "{{node:create-credit-queue/Spreadsheet.Id}}",
+        "sheetName": "Credit Review Queue",
+        "headers": "No",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "Customer ID",
+            "Customer ID"
+          ],
+          [
+            "Credit Limit",
+            "Credit Limit"
+          ],
+          [
+            "Review Status",
+            "Review Status"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "source-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Read SAP and current customer list",
+      "config": {
+        "routes": [
+          {
+            "label": "SAP",
+            "conditions": []
+          },
+          {
+            "label": "Sheets",
+            "conditions": []
+          }
+        ]
+      }
+    },
+    {
+      "key": "read-sap-customers",
+      "nodeTypeId": "sap.system",
+      "position": 4,
+      "x": 1360,
+      "y": 60,
+      "laneKey": "SAP",
+      "name": "Read SAP customer credit accounts",
+      "note": "Confirm the OData service/entity set and field names (customer key and credit limit) in your SAP system.",
+      "credentialType": "sap",
+      "config": {
+        "odataService": "API_CREDIT_MANAGEMENT_ACCOUNT",
+        "entitySet": "A_CreditManagementAccount",
+        "operation": "Get records",
+        "top": "1000",
+        "fetchAll": "Yes",
+        "filter": "",
+        "select": "",
+        "expand": "",
+        "orderBy": "",
+        "record": "",
+        "recordKey": "",
+        "options": [],
+        "overwriteRegardless": false
+      }
+    },
+    {
+      "key": "tag-sap-source",
+      "nodeTypeId": "transform.edit-fields",
+      "position": 5,
+      "x": 1680,
+      "y": 60,
+      "laneKey": "SAP",
+      "name": "Mark SAP customer records",
+      "config": {
+        "keep": "Keep all input fields",
+        "assignments": [
+          [
+            "Source",
+            "SAP"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "read-existing-customers",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 6,
+      "x": 2000,
+      "y": 220,
+      "laneKey": "Sheets",
+      "name": "Read existing Google customer list",
+      "note": "Configure the existing customer-list spreadsheet and confirm its customer ID header.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Customers",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "0",
+        "returnRows": "First rows"
+      }
+    },
+    {
+      "key": "tag-sheet-source",
+      "nodeTypeId": "transform.edit-fields",
+      "position": 7,
+      "x": 2320,
+      "y": 220,
+      "laneKey": "Sheets",
+      "name": "Mark existing customer rows",
+      "config": {
+        "keep": "Keep all input fields",
+        "assignments": [
+          [
+            "Source",
+            "Sheet"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "customer-join",
+      "nodeTypeId": "flow-control.join",
+      "position": 8,
+      "x": 2640,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Combine SAP and spreadsheet records",
+      "config": {}
+    },
+    {
+      "key": "find-review-customers",
+      "nodeTypeId": "code.run-code",
+      "position": 9,
+      "x": 2960,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Select new customers above the credit limit",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const rows = $input.all().map((item) => item.json);\nconst sapRows = rows.filter((row) => row.Source === 'SAP');\nconst known = new Set(rows.filter((row) => row.Source === 'Sheet').map((row) => String(row.Sheet_Data?.CustomerID ?? row.Sheet_Data?.CustomerId ?? row.Sheet_Data?.BusinessPartner ?? '').trim()).filter(Boolean));\nreturn sapRows.filter((row) => {\n  const id = String(row.CustomerID ?? row.CustomerId ?? row.BusinessPartner ?? '').trim();\n  const limit = Number(row.CreditLimit ?? row.CreditLimitAmount ?? row.Credit_Limit);\n  return id !== '' && Number.isFinite(limit) && limit > 50000 && !known.has(id);\n}).map((row) => ({ json: { ...row, ReviewCustomerId: String(row.CustomerID ?? row.CustomerId ?? row.BusinessPartner), ReviewCreditLimit: Number(row.CreditLimit ?? row.CreditLimitAmount ?? row.Credit_Limit), ReviewStatus: 'Pending Review' } }));"
+      }
+    },
+    {
+      "key": "review-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 10,
+      "x": 3280,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Write queue and update SAP",
+      "config": {
+        "routes": [
+          {
+            "label": "Process",
+            "conditions": []
+          },
+          {
+            "label": "Summary",
+            "conditions": []
+          }
+        ]
+      }
+    },
+    {
+      "key": "add-credit-review-row",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 11,
+      "x": 3600,
+      "y": 380,
+      "laneKey": "Process",
+      "name": "Add customer to review queue",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "{{node:create-credit-queue/Spreadsheet.Id}}",
+        "sheetName": "Credit Review Queue",
+        "headers": "No",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "Customer ID",
+            "{{node:find-review-customers/ReviewCustomerId}}"
+          ],
+          [
+            "Credit Limit",
+            "{{node:find-review-customers/ReviewCreditLimit}}"
+          ],
+          [
+            "Review Status",
+            "Pending Review"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "update-sap-review-status",
+      "nodeTypeId": "sap.system",
+      "position": 12,
+      "x": 3920,
+      "y": 380,
+      "laneKey": "Process",
+      "name": "Update SAP review status",
+      "note": "Replace ReviewStatus with the writable property your SAP service exposes.",
+      "credentialType": "sap",
+      "config": {
+        "odataService": "API_CREDIT_MANAGEMENT_ACCOUNT",
+        "entitySet": "A_CreditManagementAccount",
+        "operation": "Update record",
+        "recordKey": "{{node:find-review-customers/ReviewCustomerId}}",
+        "record": "{\"ReviewStatus\":\"Pending Review\"}",
+        "options": [],
+        "overwriteRegardless": false,
+        "skipCsrf": false
+      }
+    },
+    {
+      "key": "format-review-summary",
+      "nodeTypeId": "code.run-code",
+      "position": 13,
+      "x": 4240,
+      "y": 540,
+      "laneKey": "Summary",
+      "name": "Prepare finance summary",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const rows = $input.all().map((item) => item.json);\nreturn [{ json: { Summary: rows.map((row) => `${row.ReviewCustomerId}: ${row.ReviewCreditLimit}`).join('\\n'), Count: rows.length } }];"
+      }
+    },
+    {
+      "key": "email-finance-summary",
+      "nodeTypeId": "gmail.send-message",
+      "position": 14,
+      "x": 4560,
+      "y": 540,
+      "laneKey": "Summary",
+      "name": "Email finance controller summary",
+      "note": "Replace the finance controller address.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "finance-controller@example.com",
+        "subject": "Credit review queue updated",
+        "emailType": "Text",
+        "message": "{{node:format-review-summary/Count}} new customers were added to Credit Review Queue:\n\n{{node:format-review-summary/Summary}}",
+        "options": [],
+        "attachmentFields": ""
+      }
+    },
+    {
+      "key": "review-join",
+      "nodeTypeId": "flow-control.join",
+      "position": 15,
+      "x": 4880,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Wait for both processing paths",
+      "config": {}
+    }
+  ],
+  "edges": [
+    {
+      "from": "nightly-trigger",
+      "to": "create-credit-queue",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "create-credit-queue",
+      "to": "add-queue-headers",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "add-queue-headers",
+      "to": "source-router",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "source-router",
+      "to": "read-sap-customers",
+      "kind": "ROUTE",
+      "routeLabel": "SAP",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "read-sap-customers",
+      "to": "tag-sap-source",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "source-router",
+      "to": "read-existing-customers",
+      "kind": "ROUTE",
+      "routeLabel": "Sheets",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "read-existing-customers",
+      "to": "tag-sheet-source",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "tag-sap-source",
+      "to": "customer-join",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "tag-sheet-source",
+      "to": "customer-join",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "customer-join",
+      "to": "find-review-customers",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "find-review-customers",
+      "to": "review-router",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "review-router",
+      "to": "add-credit-review-row",
+      "kind": "ROUTE",
+      "routeLabel": "Process",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "add-credit-review-row",
+      "to": "update-sap-review-status",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "review-router",
+      "to": "format-review-summary",
+      "kind": "ROUTE",
+      "routeLabel": "Summary",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "format-review-summary",
+      "to": "email-finance-summary",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "update-sap-review-status",
+      "to": "review-join",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "email-finance-summary",
+      "to": "review-join",
+      "kind": "MAIN",
+      "conditions": null
+    }
+  ]
+}

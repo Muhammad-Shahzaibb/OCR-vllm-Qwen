@@ -1,0 +1,213 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Authenticated API Submission with CSRF",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "queue-schedule",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Run every 15 minutes",
+      "config": {
+        "pollMode": "Every X minutes",
+        "pollHour": "9",
+        "pollMinute": "15",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "*/15 * * * *"
+      }
+    },
+    {
+      "key": "read-submission-queue",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Read pending submission queue",
+      "note": "Configure the queue spreadsheet and ensure it contains only pending submissions.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Pending Queue",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "0",
+        "returnRows": "First rows"
+      }
+    },
+    {
+      "key": "request-csrf",
+      "nodeTypeId": "http.csrf-token",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Fetch CSRF token and session cookie",
+      "note": "Replace the placeholder URL and configure the partner portal connection. The endpoint must issue both a CSRF token and session cookie.",
+      "credentialType": "http",
+      "config": {
+        "url": "https://partner.example.com/api/v1/queue",
+        "authType": "Basic Auth",
+        "tokenHeader": "X-CSRF-Token",
+        "headers": [],
+        "queryRows": [],
+        "options": [],
+        "onError": "Route to error handler"
+      }
+    },
+    {
+      "key": "submit-queue-item",
+      "nodeTypeId": "http.api-request",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Submit each queue item",
+      "note": "The target portal must accept the same URL, token, cookie, and authentication used for the CSRF request.",
+      "credentialType": "http",
+      "config": {
+        "authType": "Basic Auth",
+        "url": "https://partner.example.com/api/v1/queue",
+        "method": "POST",
+        "bodyMode": "Raw JSON",
+        "rawBody": "{{node:read-submission-queue/Sheet_Data}}",
+        "options": [
+          "includeResponse"
+        ],
+        "includeResponse": true,
+        "headers": [
+          [
+            "X-CSRF-Token",
+            "{{node:request-csrf/Csrf.Token}}"
+          ],
+          [
+            "Cookie",
+            "{{node:request-csrf/Csrf.Cookie}}"
+          ]
+        ],
+        "queryRows": [],
+        "timeoutSeconds": "30",
+        "pagination": "No",
+        "maxPages": "20",
+        "onError": "Route to error handler"
+      }
+    },
+    {
+      "key": "log-successful-submission",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1360,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Log successful submission",
+      "note": "Configure the submission log spreadsheet and columns.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Submission Log",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "Queue Item ID",
+            "{{node:read-submission-queue/Sheet_Data.Id}}"
+          ],
+          [
+            "Status Code",
+            "{{node:submit-queue-item/Response.StatusCode}}"
+          ],
+          [
+            "Submitted At",
+            "{{node:read-submission-queue/Sheet_Data.CreatedAt}}"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "email-submission-failure",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1680,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Alert integration team on failure",
+      "note": "Replace the integration team address.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "integration-team@example.com",
+        "subject": "Partner queue submission failed",
+        "emailType": "Text",
+        "message": "A queue item could not be submitted. Open the failed HTTP step to view its response code and diagnostics. Item: {{node:read-submission-queue/Sheet_Data.Id}}.",
+        "options": [],
+        "attachmentFields": ""
+      }
+    },
+    {
+      "key": "email-csrf-failure",
+      "nodeTypeId": "gmail.send-message",
+      "position": 6,
+      "x": 2000,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Alert integration team when CSRF setup fails",
+      "note": "Replace the integration team address.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "integration-team@example.com",
+        "subject": "Partner CSRF setup failed",
+        "emailType": "Text",
+        "message": "The CSRF request failed or did not return a usable token/session. Open the failed CSRF step to view its response code and diagnostics.",
+        "options": [],
+        "attachmentFields": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "queue-schedule",
+      "to": "read-submission-queue",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "read-submission-queue",
+      "to": "request-csrf",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "request-csrf",
+      "to": "submit-queue-item",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "submit-queue-item",
+      "to": "log-successful-submission",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "request-csrf",
+      "to": "email-csrf-failure",
+      "kind": "ERROR",
+      "conditions": null
+    },
+    {
+      "from": "submit-queue-item",
+      "to": "email-submission-failure",
+      "kind": "ERROR",
+      "conditions": null
+    }
+  ]
+}

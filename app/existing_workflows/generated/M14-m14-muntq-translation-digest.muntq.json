@@ -1,0 +1,193 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:24:10.935Z",
+  "name": "PROMPT_SUITE M14 — M14 — MUNTQ Translation Digest",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "weekday-8-am",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow on a weekday at 8 AM",
+      "config": {
+        "pollMode": "Custom (Cron)",
+        "pollHour": "8",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 8 * * 1-5"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-new-product-reviews",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve new product reviews from the source sheet in Google Sheets",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "language-equal-english",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "language not_equal English",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:retrieve-new-product-reviews/Sheet_Data.language}}",
+                "operator": "not_equal",
+                "right": "English"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-review-text-translate",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Extract the review text and translate it to English using MUNTQ",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"translated_text\": { \"type\": \"string\" }\n  },\n  \"required\": [\"translated_text\"]\n}",
+        "instruction": "Translate the provided review text to English. Return the translation in the 'translated_text' field.",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:retrieve-new-product-reviews/Sheet_Data.review_text}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "save-translated-review-new",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Save the translated review as a new row in the translations sheet",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "values": [
+          [
+            "original_language",
+            "{{node:retrieve-new-product-reviews/Sheet_Data.language}}"
+          ],
+          [
+            "original_text",
+            "{{node:retrieve-new-product-reviews/Sheet_Data.review_text}}"
+          ],
+          [
+            "translated_text",
+            "{{node:extract-review-text-translate/Intelligence.Result.translated_text}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "send-daily-digest-translations",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Send a daily digest of the translations to the marketing team",
+      "config": {
+        "to": "",
+        "subject": "Daily Product Review Translations",
+        "emailType": "Text",
+        "message": "Here are the product reviews translated to English for today.",
+        "options": [],
+        "cc": "",
+        "bcc": "",
+        "replyTo": "",
+        "senderName": "",
+        "attachmentFields": "",
+        "tableFrom": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "weekday-8-am",
+      "to": "retrieve-new-product-reviews",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-new-product-reviews",
+      "to": "language-equal-english",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "language-equal-english",
+      "to": "extract-review-text-translate",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "language-equal-english",
+      "to": "send-daily-digest-translations",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "extract-review-text-translate",
+      "to": "save-translated-review-new",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "save-translated-review-new",
+      "to": "send-daily-digest-translations",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

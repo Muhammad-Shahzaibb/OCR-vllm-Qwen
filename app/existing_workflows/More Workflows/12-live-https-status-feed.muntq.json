@@ -1,0 +1,202 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Live HTTPS Status Feed Parsed by AI",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "status-schedule",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Check status every 30 minutes",
+      "config": {
+        "pollMode": "Every X minutes",
+        "pollHour": "9",
+        "pollMinute": "30",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "*/30 * * * *"
+      }
+    },
+    {
+      "key": "fetch-status",
+      "nodeTypeId": "http.api-request",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Fetch unresolved GitHub status incidents",
+      "config": {
+        "authType": "None",
+        "url": "https://www.githubstatus.com/api/v2/incidents/unresolved.json",
+        "method": "GET",
+        "bodyMode": "Key / Value",
+        "timeoutSeconds": "30",
+        "pagination": "No",
+        "maxPages": "20",
+        "rawBody": "{}",
+        "options": [
+          "includeResponse"
+        ],
+        "includeResponse": true,
+        "headers": [],
+        "queryRows": []
+      }
+    },
+    {
+      "key": "parse-incidents",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Parse service, severity, and region",
+      "note": "Connect and configure the MUNTQ AI provider before running.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "sourceText": "{{node:fetch-status/Response.Body}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"incidents\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"serviceName\": {\n            \"type\": \"string\"\n          },\n          \"severity\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"critical\",\n              \"major\",\n              \"minor\",\n              \"maintenance\",\n              \"unknown\"\n            ]\n          },\n          \"affectedRegion\": {\n            \"type\": \"string\"\n          },\n          \"summary\": {\n            \"type\": \"string\"\n          }\n        },\n        \"required\": [\n          \"serviceName\",\n          \"severity\",\n          \"affectedRegion\",\n          \"summary\"\n        ],\n        \"additionalProperties\": false\n      }\n    }\n  },\n  \"required\": [\n    \"incidents\"\n  ],\n  \"additionalProperties\": false\n}",
+        "instruction": "Parse the unresolved incidents in the response. Map impact to severity and name affected components or region. Return an empty incidents array when there are none.",
+        "failOnInvalidSchema": true
+      }
+    },
+    {
+      "key": "split-incidents",
+      "nodeTypeId": "code.run-code",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Create one item per incident",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const incidents = $json.Intelligence?.Result?.incidents ?? [];\nreturn incidents.map((incident) => ({ json: incident }));"
+      }
+    },
+    {
+      "key": "log-status-incident",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1360,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Save incident to Google Sheets",
+      "note": "Configure the incident log spreadsheet and headers.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Status Incidents",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "Service Name",
+            "{{node:split-incidents/serviceName}}"
+          ],
+          [
+            "Severity",
+            "{{node:split-incidents/severity}}"
+          ],
+          [
+            "Affected Region",
+            "{{node:split-incidents/affectedRegion}}"
+          ],
+          [
+            "Summary",
+            "{{node:split-incidents/summary}}"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "critical-check",
+      "nodeTypeId": "flow-control.if",
+      "position": 5,
+      "x": 1680,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Is the incident critical?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:split-incidents/severity}}",
+                "operator": "is equal to",
+                "right": "critical"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "key": "email-on-call",
+      "nodeTypeId": "gmail.send-message",
+      "position": 6,
+      "x": 2000,
+      "y": 60,
+      "laneKey": "true",
+      "name": "Notify on-call team immediately",
+      "note": "Replace the on-call address.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "on-call@example.com",
+        "subject": "Critical incident: {{node:split-incidents/serviceName}}",
+        "emailType": "Text",
+        "message": "Critical incident for {{node:split-incidents/serviceName}} in {{node:split-incidents/affectedRegion}}:\n{{node:split-incidents/summary}}",
+        "options": [],
+        "attachmentFields": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "status-schedule",
+      "to": "fetch-status",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "fetch-status",
+      "to": "parse-incidents",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "parse-incidents",
+      "to": "split-incidents",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "split-incidents",
+      "to": "log-status-incident",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "log-status-incident",
+      "to": "critical-check",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "critical-check",
+      "to": "email-on-call",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

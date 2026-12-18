@@ -1,0 +1,177 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:19:01.563Z",
+  "name": "PROMPT_SUITE X29 — X29 — Image · Summarize",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "equipment-inspection-form-submitted",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when an equipment inspection form is submitted.",
+      "config": {
+        "title": "Equipment Inspection",
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-submitted-photo-form",
+      "nodeTypeId": "sap.get-record",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve the submitted photo from the form data.",
+      "config": {
+        "servicePath": ""
+      },
+      "credentialType": "sap"
+    },
+    {
+      "key": "ai-generated-text-description",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "AI-generated text description of the image contains damage or fault",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:retrieve-submitted-photo-form/AIGeneratedTextDescriptionOfTheImage}}",
+                "operator": "contains",
+                "right": "damage or fault"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-email-alert-maintenance",
+      "nodeTypeId": "outlook.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send an email alert to the maintenance team.",
+      "config": {
+        "to": "",
+        "subject": "Maintenance Alert: Equipment Damage Detected",
+        "message": "An equipment inspection photo has been flagged for potential damage or fault.\n\nDescription: {{node:retrieve-submitted-photo-form/AIGeneratedTextDescriptionOfTheImage}}\n\nPlease review the attached image and take necessary action.",
+        "emailType": "HTML",
+        "saveAsDraft": false
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "log-incident-issues-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Log the incident in the issues sheet.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Issues",
+        "headers": "Yes",
+        "values": [
+          [
+            "Date",
+            "{{node:equipment-inspection-form-submitted/Submitted}}"
+          ],
+          [
+            "Description",
+            "{{node:retrieve-submitted-photo-form/AIGeneratedTextDescriptionOfTheImage}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "append-description-general-inspection",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1100,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Append the description to the general inspection log.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Inspection Log",
+        "headers": "Yes",
+        "values": [
+          [
+            "Date",
+            "{{node:equipment-inspection-form-submitted/Submitted}}"
+          ],
+          [
+            "Description",
+            "{{node:retrieve-submitted-photo-form/AIGeneratedTextDescriptionOfTheImage}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "equipment-inspection-form-submitted",
+      "to": "retrieve-submitted-photo-form",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-submitted-photo-form",
+      "to": "ai-generated-text-description",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "ai-generated-text-description",
+      "to": "send-email-alert-maintenance",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "ai-generated-text-description",
+      "to": "append-description-general-inspection",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "send-email-alert-maintenance",
+      "to": "log-incident-issues-sheet",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Weekly Metrics — One-Time Tab Setup",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "setup-webhook",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Create the tab once",
+      "note": "Run this once before enabling the recurring weekly scenario. Google Sheets rejects duplicate tab names.",
+      "credentialType": null,
+      "config": {
+        "method": "POST",
+        "ignoreBots": true,
+        "responseCode": "202 Accepted",
+        "options": [],
+        "ipAllowlist": "",
+        "requireHeaders": [],
+        "rawBody": false,
+        "acceptFiles": false
+      }
+    },
+    {
+      "key": "create-weekly-tab",
+      "nodeTypeId": "google-sheets.create-sheet",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Create Weekly Metrics tab",
+      "note": "Set the existing performance spreadsheet ID. This is intentionally a one-time setup workflow.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "title": "Weekly Metrics"
+      }
+    },
+    {
+      "key": "add-weekly-headers",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Write metrics header row",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Weekly Metrics",
+        "headers": "No",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "Week Start",
+            "Week Start"
+          ],
+          [
+            "Week End",
+            "Week End"
+          ],
+          [
+            "Record Count",
+            "Record Count"
+          ],
+          [
+            "Total Amount",
+            "Total Amount"
+          ]
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "setup-webhook",
+      "to": "create-weekly-tab",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "create-weekly-tab",
+      "to": "add-weekly-headers",
+      "kind": "MAIN",
+      "conditions": null
+    }
+  ]
+}

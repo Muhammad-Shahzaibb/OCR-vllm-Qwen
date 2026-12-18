@@ -1,0 +1,477 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T10:49:23.277Z",
+  "name": "Lead score router with merge",
+  "nodes": [
+    {
+      "key": "lead-form",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Collects the lead details used by MUNTQ.",
+      "name": "Lead form",
+      "config": {
+        "path": "lead-score",
+        "intro": "Tell us about your needs and our team will follow up.",
+        "title": "Request a follow-up",
+        "fields": [
+          {
+            "type": "Short text",
+            "label": "Name",
+            "content": "",
+            "options": [],
+            "multiple": false,
+            "required": true,
+            "placeholder": "Jane Patel",
+            "defaultValue": "",
+            "presentation": "Menu"
+          },
+          {
+            "type": "Email",
+            "label": "Email",
+            "content": "",
+            "options": [],
+            "multiple": false,
+            "required": true,
+            "placeholder": "jane@example.com",
+            "defaultValue": "",
+            "presentation": "Menu"
+          },
+          {
+            "type": "Short text",
+            "label": "Company",
+            "content": "",
+            "options": [],
+            "multiple": false,
+            "required": false,
+            "placeholder": "Acme Ltd",
+            "defaultValue": "",
+            "presentation": "Menu"
+          },
+          {
+            "type": "Long text",
+            "label": "Lead_Details",
+            "content": "",
+            "options": [],
+            "multiple": false,
+            "required": true,
+            "placeholder": "What does the lead need?",
+            "defaultValue": "",
+            "presentation": "Menu"
+          }
+        ],
+        "message": "Thank you. A member of our team will follow up.",
+        "options": [],
+        "customCss": "",
+        "afterSubmit": "Show a message",
+        "buttonLabel": "Submit",
+        "ipAllowlist": "",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "score-lead",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Scores the lead from 0 to 100 and gives a short reason.",
+      "name": "Score lead with MUNTQ",
+      "config": {
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"score\": { \"type\": \"number\", \"minimum\": 0, \"maximum\": 100 },\n    \"reason\": { \"type\": \"string\" }\n  },\n  \"required\": [\"score\", \"reason\"]\n}",
+        "onError": "Stop scenario",
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "sourceText": "Name: {{node:lead-form/Form.Name}}\nEmail: {{node:lead-form/Form.Email}}\nCompany: {{node:lead-form/Form.Company}}\nLead details: {{node:lead-form/Form.Lead_Details}}",
+        "instruction": "Score this lead from 0 to 100. Use 80 to 100 for a strong buying intent, clear budget, urgency, and decision-maker details. Use 50 to 79 for moderate interest or incomplete buying signals. Use 0 to 49 for weak interest or vague details. Return the numeric score and a short reason.",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "lead-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Hot: above 80. Nurture: 50 to 80. Cold: below 50.",
+      "name": "Route by lead score",
+      "config": {
+        "routes": [
+          {
+            "label": "Hot leads",
+            "conditions": [
+              {
+                "rules": [
+                  {
+                    "left": "{{node:score-lead/Intelligence.Result.score}}",
+                    "right": "80",
+                    "operator": "is greater than"
+                  }
+                ],
+                "combinator": "AND"
+              }
+            ]
+          },
+          {
+            "label": "Nurture",
+            "conditions": [
+              {
+                "rules": [
+                  {
+                    "left": "{{node:score-lead/Intelligence.Result.score}}",
+                    "right": "50",
+                    "operator": "is greater than or equal to"
+                  },
+                  {
+                    "left": "{{node:score-lead/Intelligence.Result.score}}",
+                    "right": "80",
+                    "operator": "is less than or equal to"
+                  }
+                ],
+                "combinator": "AND"
+              }
+            ]
+          },
+          {
+            "label": "Cold leads",
+            "conditions": [
+              {
+                "rules": [
+                  {
+                    "left": "{{node:score-lead/Intelligence.Result.score}}",
+                    "right": "50",
+                    "operator": "is less than"
+                  }
+                ],
+                "combinator": "AND"
+              }
+            ]
+          }
+        ],
+        "onError": "Stop scenario"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "merge-routes",
+      "nodeTypeId": "flow-control.join",
+      "position": 8,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Merges the three routed branches.",
+      "name": "Join routed branches",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "log-summary",
+      "nodeTypeId": "code.run-code",
+      "position": 9,
+      "x": 2120,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Logs the lead score and branch summary.",
+      "name": "Log run summary",
+      "config": {
+        "mode": "Run Once for All Items",
+        "jsCode": "const items = $input.all();\nconst scores = items.map((item) => item.json.Intelligence?.Result?.score).filter((score) => typeof score === 'number');\nconsole.log(`Lead routing summary: ${items.length} item(s), scores: ${scores.join(', ') || 'none'}`);\nreturn items;",
+        "onError": "Stop scenario",
+        "language": "JavaScript"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "hot-email",
+      "nodeTypeId": "gmail.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": -120,
+      "laneKey": "Hot leads",
+      "note": "Emails sales for a hot lead.",
+      "name": "Email sales about hot lead",
+      "config": {
+        "cc": "",
+        "to": "zayan.ali@qbscocloud.net",
+        "bcc": "",
+        "message": "A new hot lead submitted the form.\n\nName: {{node:lead-form/Form.Name}}\nEmail: {{node:lead-form/Form.Email}}\nCompany: {{node:lead-form/Form.Company}}\nScore: {{node:score-lead/Intelligence.Result.score}}\nReason: {{node:score-lead/Intelligence.Result.reason}}\nDetails: {{node:lead-form/Form.Lead_Details}}",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Hot lead: {{node:lead-form/Form.Name}}",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "hot-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": -120,
+      "laneKey": "Hot leads",
+      "note": "Adds the lead to the hot-leads tab.",
+      "name": "Add to hot-leads sheet",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Name",
+            "{{node:lead-form/Form.Name}}"
+          ],
+          [
+            "Email",
+            "{{node:lead-form/Form.Email}}"
+          ],
+          [
+            "Company",
+            "{{node:lead-form/Form.Company}}"
+          ],
+          [
+            "Score",
+            "{{node:score-lead/Intelligence.Result.score}}"
+          ],
+          [
+            "Reason",
+            "{{node:score-lead/Intelligence.Result.reason}}"
+          ],
+          [
+            "Details",
+            "{{node:lead-form/Form.Lead_Details}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Sales",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "nurture-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "Nurture",
+      "note": "Adds the lead to the nurture tab.",
+      "name": "Add to nurture sheet",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Name",
+            "{{node:lead-form/Form.Name}}"
+          ],
+          [
+            "Email",
+            "{{node:lead-form/Form.Email}}"
+          ],
+          [
+            "Company",
+            "{{node:lead-form/Form.Company}}"
+          ],
+          [
+            "Score",
+            "{{node:score-lead/Intelligence.Result.score}}"
+          ],
+          [
+            "Reason",
+            "{{node:score-lead/Intelligence.Result.reason}}"
+          ],
+          [
+            "Details",
+            "{{node:lead-form/Form.Lead_Details}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Sales",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "welcome-email",
+      "nodeTypeId": "gmail.send-message",
+      "position": 6,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "Nurture",
+      "note": "Sends a welcome email to the nurture lead.",
+      "name": "Send welcome email",
+      "config": {
+        "cc": "",
+        "to": "{{node:lead-form/Form.Email}}",
+        "bcc": "",
+        "message": "Hi {{node:lead-form/Form.Name}},\n\nThank you for your interest. A member of our team will be in touch soon.\n\nBest,\nThe team",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Welcome from our team",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "cold-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 7,
+      "x": 1100,
+      "y": 360,
+      "laneKey": "Cold leads",
+      "note": "Adds the lead to the cold-leads tab.",
+      "name": "Add to cold-leads sheet",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Name",
+            "{{node:lead-form/Form.Name}}"
+          ],
+          [
+            "Email",
+            "{{node:lead-form/Form.Email}}"
+          ],
+          [
+            "Company",
+            "{{node:lead-form/Form.Company}}"
+          ],
+          [
+            "Score",
+            "{{node:score-lead/Intelligence.Result.score}}"
+          ],
+          [
+            "Reason",
+            "{{node:score-lead/Intelligence.Result.reason}}"
+          ],
+          [
+            "Details",
+            "{{node:lead-form/Form.Lead_Details}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Sales",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "lead-form",
+      "to": "score-lead",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "score-lead",
+      "to": "lead-router",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "lead-router",
+      "to": "hot-email",
+      "kind": "ROUTE",
+      "routeLabel": "Hot leads",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "hot-email",
+      "to": "hot-sheet",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "hot-sheet",
+      "to": "merge-routes",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "lead-router",
+      "to": "nurture-sheet",
+      "kind": "ROUTE",
+      "routeLabel": "Nurture",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "nurture-sheet",
+      "to": "welcome-email",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "welcome-email",
+      "to": "merge-routes",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "lead-router",
+      "to": "cold-sheet",
+      "kind": "ROUTE",
+      "routeLabel": "Cold leads",
+      "routeOrder": 2,
+      "conditions": null
+    },
+    {
+      "from": "cold-sheet",
+      "to": "merge-routes",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "merge-routes",
+      "to": "log-summary",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

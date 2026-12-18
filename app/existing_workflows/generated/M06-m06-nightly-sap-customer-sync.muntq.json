@@ -1,0 +1,220 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:39:26.050Z",
+  "name": "PROMPT_SUITE M06 — M06 — Nightly SAP Customer Sync",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "nightly-schedule-11-pm",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow on a nightly schedule at 11 PM",
+      "config": {
+        "pollMode": "Every Day",
+        "pollHour": "23",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 23 * * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "read-new-customer-records",
+      "nodeTypeId": "sap.system",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Read new customer records from SAP",
+      "config": {
+        "odataService": "",
+        "entitySet": "",
+        "operation": "Get records",
+        "top": "200",
+        "fetchAll": "No",
+        "record": "",
+        "options": [],
+        "recordKey": "",
+        "skipCsrf": false
+      },
+      "credentialType": "sap"
+    },
+    {
+      "key": "compare-sap-records-against",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Compare SAP records against the Google Sheets customer list to identify high-risk accounts",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const sapRecords = $input.all();\n// Placeholder: Compare SAP records against Google Sheets customer list\n// Identify high-risk accounts (credit limit > 50,000)\nreturn sapRecords;"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "credit-limit-50000",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "credit_limit > 50000",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:compare-sap-records-against/CreditLimit}}",
+                "operator": "is greater than",
+                "right": "50000"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "create-new-spreadsheet-named",
+      "nodeTypeId": "google-sheets.create-spreadsheet",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Create a new spreadsheet named 'Credit Review Queue'",
+      "config": {
+        "title": "Credit Review Queue"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "add-filtered-customers-rows",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1780,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Add the filtered customers as rows to the 'Credit Review Queue' spreadsheet",
+      "config": {
+        "spreadsheetId": "{{node:create-new-spreadsheet-named/Spreadsheet.Id}}",
+        "sheetName": "{{node:create-new-spreadsheet-named/Spreadsheet.FirstSheet}}",
+        "headers": "Yes",
+        "values": []
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "update-review-status-sap",
+      "nodeTypeId": "sap.system",
+      "position": 6,
+      "x": 2120,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Update the review status in SAP for the processed customers",
+      "config": {
+        "odataService": "",
+        "entitySet": "",
+        "operation": "Update record",
+        "top": "200",
+        "fetchAll": "No",
+        "record": "",
+        "options": [],
+        "recordKey": "",
+        "skipCsrf": false
+      },
+      "credentialType": "sap"
+    },
+    {
+      "key": "email-finance-controller-summary",
+      "nodeTypeId": "outlook.send-message",
+      "position": 7,
+      "x": 2460,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Email the finance controller a summary of the processed records",
+      "config": {
+        "to": "",
+        "subject": "Credit Review Summary",
+        "message": "Please find the summary of processed credit review records attached or in the linked spreadsheet.",
+        "options": [],
+        "emailType": "HTML",
+        "saveAsDraft": false
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "nightly-schedule-11-pm",
+      "to": "read-new-customer-records",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "read-new-customer-records",
+      "to": "compare-sap-records-against",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "compare-sap-records-against",
+      "to": "credit-limit-50000",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "credit-limit-50000",
+      "to": "create-new-spreadsheet-named",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "create-new-spreadsheet-named",
+      "to": "add-filtered-customers-rows",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "add-filtered-customers-rows",
+      "to": "update-review-status-sap",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "update-review-status-sap",
+      "to": "email-finance-controller-summary",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

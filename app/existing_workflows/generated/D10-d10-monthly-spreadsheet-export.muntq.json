@@ -1,0 +1,140 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:30:35.642Z",
+  "name": "PROMPT_SUITE D10 — D10 — Monthly Spreadsheet Export",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "monthly-schedule-end-month",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow on a monthly schedule at the end of the month",
+      "config": {
+        "pollMode": "Every Month",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "28",
+        "cron": "0 9 28 * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-records-completed-import",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve records from the completed-import tab in Google Sheets",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "completed-import",
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "convert-retrieved-records-csv",
+      "nodeTypeId": "transform.convert-to-file",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Convert the retrieved records into a CSV file",
+      "config": {
+        "operation": "Convert to CSV",
+        "fileName": "completed-import.csv",
+        "columns": [],
+        "options": [],
+        "rowsFrom": "Sheet_Data",
+        "delimiter": "Comma (,)",
+        "noHeaderRow": false,
+        "addBom": false,
+        "onePerItem": false,
+        "outputField": "data"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "email-csv-file-data",
+      "nodeTypeId": "outlook.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Email the CSV file to the data owner",
+      "config": {
+        "to": "",
+        "subject": "Monthly Completed Import Data",
+        "message": "Please find attached the CSV file containing the records from the completed-import tab.",
+        "options": [],
+        "cc": "",
+        "bcc": "",
+        "replyTo": "",
+        "emailType": "HTML",
+        "attachmentFields": "{{node:convert-retrieved-records-csv/File.Field}}",
+        "saveAsDraft": false
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "delete-temporary-sheet-completed",
+      "nodeTypeId": "google-sheets.delete-sheet",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Delete the temporary sheet (completed-import tab) while keeping the spreadsheet and other tabs",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "completed-import"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "monthly-schedule-end-month",
+      "to": "retrieve-records-completed-import",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-records-completed-import",
+      "to": "convert-retrieved-records-csv",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "convert-retrieved-records-csv",
+      "to": "email-csv-file-data",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "email-csv-file-data",
+      "to": "delete-temporary-sheet-completed",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

@@ -1,0 +1,268 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Outlook Attachment Extract and Reply",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-outlook-email",
+      "nodeTypeId": "outlook.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Watch for Outlook emails with attachments",
+      "credentialType": "microsoft-oauth",
+      "config": {
+        "pollMode": "Every Minute",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *",
+        "triggerOn": "Message Received",
+        "output": "Simplified",
+        "outputFields": "id,subject,from,receivedDateTime",
+        "maxEmails": "10",
+        "folder": "Inbox",
+        "readStatus": "Unread emails only",
+        "sender": "",
+        "subject": "",
+        "hasAttachment": true,
+        "search": "",
+        "receivedAfter": "",
+        "rawFilter": "",
+        "attachmentTypes": "",
+        "maxAttachmentMb": "",
+        "includeAttachmentNames": true,
+        "markAsRead": true,
+        "downloadAttachments": true,
+        "filters": [
+          "hasAttachment"
+        ]
+      }
+    },
+    {
+      "key": "fetch-outlook-message",
+      "nodeTypeId": "outlook.get-email",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Fetch full Outlook message and files",
+      "credentialType": "microsoft-oauth",
+      "config": {
+        "resource": "Message",
+        "operation": "Get",
+        "target": "By ID",
+        "messageId": "{{node:new-outlook-email/Message.Id}}",
+        "folder": "",
+        "sender": "",
+        "subject": "",
+        "search": "",
+        "readStatus": "Unread and read emails",
+        "hasAttachment": true,
+        "receivedAfter": "",
+        "receivedBefore": "",
+        "returnAll": false,
+        "limit": "1",
+        "downloadAttachments": true,
+        "mimeContent": false,
+        "retryOnFail": false
+      }
+    },
+    {
+      "key": "extract-fields",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Extract dates and amounts",
+      "note": "This example reads the first downloaded attachment. Extend with a binary fan-out step to process every attachment.",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Extract (with AI)",
+        "attachmentKey": "attachment_1",
+        "sourceText": "",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"keyDates\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    },\n    \"amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"currency\": {\n      \"type\": \"string\"\n    },\n    \"reference\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"keyDates\",\n    \"amount\",\n    \"currency\",\n    \"reference\"\n  ],\n  \"additionalProperties\": false\n}",
+        "instruction": "Extract key dates, monetary amount, currency, and reference number from the first attachment. Return amount as null when it is absent.",
+        "failOnInvalidSchema": true
+      }
+    },
+    {
+      "key": "check-amount",
+      "nodeTypeId": "code.run-code",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Check whether amount is missing",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "return $input.all().map((item) => {\n  const amount = item.json.Intelligence?.Result?.amount;\n  return { ...item, json: { ...item.json, AmountMissing: amount === null || amount === undefined || String(amount).trim() === '' ? 'yes' : 'no' } };\n});"
+      }
+    },
+    {
+      "key": "log-extracted-attachment",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1360,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Log extracted fields",
+      "note": "Configure the extraction spreadsheet and header columns.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Outlook Extracts",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "Message ID",
+            "{{node:fetch-outlook-message/Message.Id}}"
+          ],
+          [
+            "Sender",
+            "{{node:fetch-outlook-message/Message.From}}"
+          ],
+          [
+            "Subject",
+            "{{node:fetch-outlook-message/Message.Subject}}"
+          ],
+          [
+            "Key Dates",
+            "{{node:extract-fields/Intelligence.Result.keyDates}}"
+          ],
+          [
+            "Amount",
+            "{{node:extract-fields/Intelligence.Result.amount}}"
+          ],
+          [
+            "Currency",
+            "{{node:extract-fields/Intelligence.Result.currency}}"
+          ],
+          [
+            "Reference",
+            "{{node:extract-fields/Intelligence.Result.reference}}"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "amount-present",
+      "nodeTypeId": "flow-control.if",
+      "position": 5,
+      "x": 1680,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Was an amount extracted?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:check-amount/AmountMissing}}",
+                "operator": "is equal to",
+                "right": "no"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "key": "reply-receipt",
+      "nodeTypeId": "outlook.reply-email",
+      "position": 6,
+      "x": 2000,
+      "y": 60,
+      "laneKey": "true",
+      "name": "Confirm receipt to sender",
+      "credentialType": "microsoft-oauth",
+      "config": {
+        "replyToSenderOnly": true,
+        "body": "We received your document and extracted the requested details. Reference: {{node:extract-fields/Intelligence.Result.reference}}.",
+        "options": [
+          "messageId"
+        ],
+        "messageId": "{{node:fetch-outlook-message/Message.Id}}",
+        "saveAsDraft": false,
+        "retryOnFail": true
+      }
+    },
+    {
+      "key": "notify-finance-missing-amount",
+      "nodeTypeId": "gmail.send-message",
+      "position": 7,
+      "x": 2320,
+      "y": 220,
+      "laneKey": "false",
+      "name": "Notify finance when amount is missing",
+      "note": "Replace the finance address.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "finance@example.com",
+        "subject": "Attachment requires finance review: {{node:fetch-outlook-message/Message.Subject}}",
+        "emailType": "Text",
+        "message": "The attachment from {{node:fetch-outlook-message/Message.From}} did not contain a readable amount. Please review it manually.",
+        "options": [],
+        "attachmentFields": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-outlook-email",
+      "to": "fetch-outlook-message",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "fetch-outlook-message",
+      "to": "extract-fields",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "extract-fields",
+      "to": "check-amount",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "check-amount",
+      "to": "log-extracted-attachment",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "log-extracted-attachment",
+      "to": "amount-present",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "amount-present",
+      "to": "reply-receipt",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "amount-present",
+      "to": "notify-finance-missing-amount",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

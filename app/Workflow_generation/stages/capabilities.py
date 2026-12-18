@@ -124,6 +124,9 @@ _OP_GENERAL: dict[str, frozenset[str]] = {
     "record.get": frozenset({"data.retrieve"}),
     "data.read_file": frozenset({"data.retrieve"}),
     "http.request": frozenset({"data.retrieve"}),
+    # A pass-through filter evaluates a condition over items — it IS the
+    # branching test for "let only the complaints through" (X25/M11).
+    "data.filter": frozenset({"condition.branch"}),
 }
 
 
@@ -173,10 +176,21 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "forward the", "forward this", "notify by email", "send a notification",
         "send notifications", "notify the", "share the file by email",
         "send a copy", "email notification", "notify the user",
+        # "Send the complaint message to the Outlook support inbox" — the app
+        # name between "send an" and "email" breaks the contiguous phrase, so
+        # the inbox itself carries the capability.
+        "support inbox", "to the inbox", "into the inbox",
     )),
     ("email.read", (
         "get an email", "fetch the email", "fetch emails", "read the email",
         "read the message", "list emails", "read emails", "open the message",
+        # N31/M15: "use the Gmail node to search for the latest unread email".
+        # The single word also matches the node's own description ("Searches
+        # Gmail or retrieves a specific message"), so the capability axis
+        # selects the search node instead of a send node.
+        "search", "search for", "search emails", "search for the latest",
+        "latest unread", "unread email", "unread message", "find the email",
+        "find an email", "look up the email",
     )),
     # --- sheets --------------------------------------------------------- #
     ("sheet.write", (
@@ -184,7 +198,10 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "write a row", "write to the sheet", "write to the spreadsheet",
         "update a row", "update the row", "update the sheet",
         "update the spreadsheet", "record the claim", "record the sale",
-        "log the", "save it to a spreadsheet", "save to a spreadsheet",
+        # "log the run summary" is NOT a sheet write when the request hands
+        # it to a Code node — a bare "log" implied sheet.write and hard-
+        # filtered the Code node out of its own step (M18).
+        "save it to a spreadsheet", "save to a spreadsheet",
         "add to a spreadsheet", "add to the spreadsheet",
         "insert a row", "write the status back",
         "to a spreadsheet", "to the spreadsheet", "into a spreadsheet",
@@ -193,6 +210,9 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         # action is the row write; "as a new row" is specific enough never to
         # describe a read.
         "as a new row", "new row in",
+        # "Record that the customer was checked" / "record the approval" — the
+        # record IS the row.
+        "record the", "record that", "records the",
     )),
     ("sheet.read", (
         # NOTE: the bare word "read" deliberately does NOT appear here — that
@@ -246,7 +266,13 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "map the fields", "edit the fields", "set the fields",
     )),
     ("data.split", ("split out", "split the", "one item per", "explode")),
-    ("data.filter", ("filter the", "only the rows", "keep only", "remove rows")),
+    ("data.filter", (
+        "filter the", "only the rows", "keep only", "remove rows",
+        # "Let only the complaints through … and drop the rest" / "filter to
+        # keep only products whose price is below …" — the request words the
+        # step as filtering; without these the step fell to the if-node.
+        "let only", "drop the rest", "filter to",
+    )),
     ("data.convert_file", (
         "convert", "convert to file", "convert to csv", "convert to excel",
         "convert to xlsx", "convert to json", "convert it to excel",
@@ -277,6 +303,10 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("code.run", (
         "run a script", "run code", "run a function", "custom script",
         "javascript", "python script", "with code",
+        # "Use a Code node to calculate …" / "finish with a Code node that
+        # logs the run summary" — the tool name IS the capability; without
+        # it these steps fell through to an aggregate/filter node.
+        "code node", "use a code", "using a code", "with a code",
     )),
     ("http.request", (
         "call the api", "api request", "http request", "make a request",
@@ -294,6 +324,10 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("wait.pause", (
         "wait", "wait for", "wait until", "pause for", "delay the",
         "wait a while", "wait for approval", "wait for someone",
+        # "Pause the workflow execution for 2 days" — the head verb itself is
+        # the capability (the approval node shares it, the ranker then tilts to
+        # the time-based node when the request states a duration).
+        "pause", "pauses", "pausing", "delay", "delays", "hold the run",
         # The platform's Approval node *is* a pause until a human decides
         # ("Pauses a run until a person approves or rejects it"), and the
         # taxonomy already maps "wait for approval" to this operation — these
@@ -305,11 +339,12 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 #: Operation → the catalog's own ``operation`` option value, where the node
-#: declares that axis (muntq / LLM nodes: Extract · Classify · Summarize).
+#: declares that axis (muntq / LLM nodes: Extract (with AI) · Classify file
+#: (with AI) · Summarize (with AI) · Document Q&A).
 _OP_OPTION: dict[str, str] = {
-    "ai.extract": "Extract",
-    "ai.classify": "Classify",
-    "ai.summarize": "Summarize",
+    "ai.extract": "Extract (with AI)",
+    "ai.classify": "Classify file (with AI)",
+    "ai.summarize": "Summarize (with AI)",
 }
 _OPTION_OP: dict[str, str] = {
     "extract": "ai.extract",
@@ -682,6 +717,19 @@ def step_operations(step: Any, analysis: Any = None) -> frozenset[str]:
     elif kind == "join":
         ops.add("join.merge")
 
+    # An action can never be served by a trigger node (hard filter), and
+    # ``node_operations`` strips trigger wording from every non-trigger
+    # node — so a ``trigger.*`` requirement derived from an action's text
+    # makes the step unresolvable *by construction*.  The wording is
+    # incidental: "a new tab called Weekly Metrics" names an object, not
+    # a schedule; "when an email arrives" describes what happens upstream.
+    # The trigger step of the plan carries the trigger requirement.
+    # When the primary statement implies *only* trigger wording ("… to the
+    # Outlook support inbox" → ``trigger.receive_email``), fall through to
+    # the requirement evidence instead of returning an unsatisfiable set.
+    if kind == "action" and ops and ops <= set(_TRIGGER_OPS):
+        ops = set()
+
     if not ops:
         # Secondary evidence: only the requirements the step claims to cover.
         # The operation axis (``step.operation``) is deliberately NOT used to
@@ -698,6 +746,12 @@ def step_operations(step: Any, analysis: Any = None) -> frozenset[str]:
                 if req is not None:
                     secondary.append(getattr(req, "description", "") or "")
         ops |= operations_for_text(*secondary)
+
+    if kind == "action":
+        # Strip *after* the secondary evidence too: a requirement description
+        # like "… to the Outlook support inbox" re-introduces the trigger op
+        # the primary pass already dropped (X25's send step).
+        ops -= set(_TRIGGER_OPS)
 
     return frozenset(narrow_operations(ops))
 

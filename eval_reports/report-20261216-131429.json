@@ -1,0 +1,3158 @@
+{
+  "generated_at": "2026-12-16T13:14:29+00:00",
+  "aggregate": {
+    "prompts": 41,
+    "scored": 39,
+    "mean_f1": 0.8235,
+    "exact_rate": 0.2051,
+    "trigger_rate": 0.9744,
+    "valid_rate": 0.0,
+    "mean_nodes": 6.1
+  },
+  "results": [
+    {
+      "id": "D01",
+      "title": "D01 — Invoice Processing from Outlook",
+      "prompt": "Whenever a new email arrives in Outlook with a PDF attachment, use MUNTQ to classify the document as an CV/Resume, Purchase Order, or Other. If it is a purchase order, extract the PO number, vendor name, and date using MUNTQ. POST the data in to SAP and also save the extracted information as a new row in Google Sheets. If it is a CV/Resume, extract the candidate details like contact, experience and education. Save this data as a new row in Google sheets. Ignore other document types.",
+      "expected": [
+        "outlook.message-received",
+        "muntq.ai-operation",
+        "muntq.ai-operation",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "flow-control.if",
+        "sap.create-record",
+        "transform.edit-fields",
+        "google-sheets.add-row",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 1717.6,
+      "status": "draft",
+      "actual": [
+        "outlook.message-received",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "muntq.ai-operation",
+        "sap.create-record",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "muntq.ai-operation",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s3: condition left = '{{node:s2/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: s7: condition left = '{{node:s2/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: Condition node s7 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The classification result from MUNTQ is a single categorical value matching 'CV/Resume', 'Purchase Order', or 'Other'.",
+        "assumption: The 'Other' classification results in no further actions (ignored).",
+        "assumption: The extraction of PO details and CV details are mutually exclusive based on the classification.",
+        "config: assumption: The 'sourceText' field in MUNTQ nodes accepts a reference to the email message ID to locate the attachment.",
+        "config: assumption: The classification result in step s2 is a simple string matching the labels defined in the schema.",
+        "config: s2: omitted 'question': not applicable to the selected mode.",
+        "config: s2: omitted 'schema': not applicable to the selected mode.",
+        "config: s2: omitted 'sourceText': not applicable to the selected mode."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 0.9,
+        "f1": 0.9474,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "transform.edit-fields"
+        ],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D01-d01-invoice-processing-from-outlook.muntq.json",
+      "unresolved": [
+        "SAP endpoint or service path for POSTing data",
+        "Google Sheets spreadsheet ID and target sheet name",
+        "MUNTQ API credentials or configuration",
+        "SAP service path for step s5",
+        "Google Sheets spreadsheet ID for step s6",
+        "Google Sheets sheet name for step s6",
+        "Node 'Post the extracted PO data to SAP.' (s5) needs a value for 'servicePath'.",
+        "Node 'Save the extracted PO information as a new row in Google Sheets.' (s6) needs a value for 'spreadsheetId'.",
+        "Node 'Save the extracted PO information as a new row in Google Sheets.' (s6) needs a value for 'sheetName'.",
+        "Node 'Save the extracted candidate details as a new row in Google Sheets.' (s9) needs a value for 'spreadsheetId'.",
+        "Node 'Save the extracted candidate details as a new row in Google Sheets.' (s9) needs a value for 'sheetName'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-new-email-with-a-pdf-a",
+        "classify-the-pdf-attachment-as-cv-resume-purchas",
+        "the-document-classification-equals-purchase-orde",
+        "extract-po-number-vendor-name-and-date-from-the-",
+        "post-the-extracted-po-data-to-sap",
+        "save-the-extracted-po-information-as-a-new-row-i",
+        "the-document-classification-equals-cv-resume",
+        "extract-candidate-details-contact-experience-edu",
+        "save-the-extracted-candidate-details-as-a-new-ro"
+      ],
+      "node_count": 9
+    },
+    {
+      "id": "D02",
+      "title": "D02 — Daily Sales Target Report",
+      "prompt": "Every weekday at 8 AM, retrieve the latest sales records from Google Sheets. Use a Code node to calculate the total sales amount. If the total is greater than 100,000, send the sales manager an email saying the target was achieved. Otherwise, send an email reporting the actual sales amount and shortfall.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "code.run-code",
+        "flow-control.if",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 2262.5,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "code.run-code",
+        "flow-control.if",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s4: Condition 'total sales amount > 100000' tests 's3' which declares no outputs; its branch rules were not configured.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'latest sales records' implies fetching the most recent rows or a specific date range, but the exact logic for 'latest' is not specified.",
+        "assumption: The email application is assumed to be Gmail since it is available in the deployment and no specific email app was named in the requirements.",
+        "assumption: The email application is assumed to be a generic email service (e.g., Gmail or Outlook) since not specified.",
+        "assumption: The 'Code node' is assumed to be a specific node type in the automation platform (e.g., n8n, Zapier Code by Zapier).",
+        "config: assumption: The sales amount column in the Google Sheet is named 'amount'.",
+        "config: assumption: The Code node output is accessible as {{node:s3/total}}.",
+        "config: assumption: The platform supports arithmetic expressions within email message templates.",
+        "config: s6: malformed reference '{{100000 - node:s3/total}}' removed."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exact": true,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D02-d02-daily-sales-target-report.muntq.json",
+      "unresolved": [
+        "Email address of the sales manager is missing for steps s5 and s6",
+        "Specific Google Sheets spreadsheet ID or name is missing for step s2",
+        "Specific sheet name or range within the spreadsheet is missing for step s2",
+        "Column name containing the sales amount is missing for step s2 and s3",
+        "Google Sheets spreadsheetId",
+        "Google Sheets sheetName",
+        "Sales manager email address",
+        "Node 'Retrieve the latest sales records from Google Sheets' (s2) needs a value for 'spreadsheetId'.",
+        "Node 'Retrieve the latest sales records from Google Sheets' (s2) needs a value for 'sheetName'.",
+        "Node 'Send the sales manager an email saying the target was achieved' (s5) needs a value for 'to'.",
+        "Node 'Send an email reporting the actual sales amount and shortfall' (s6) needs a value for 'to'."
+      ],
+      "keys": [
+        "start-the-workflow-every-weekday-at-8-am",
+        "retrieve-the-latest-sales-records-from-google-sh",
+        "calculate-the-total-sales-amount-from-the-retrie",
+        "total-sales-amount-100000",
+        "send-the-sales-manager-an-email-saying-the-targe",
+        "send-an-email-reporting-the-actual-sales-amount-"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "D03",
+      "title": "D03 — Employee Leave Approval",
+      "prompt": "Whenever someone submits a leave request through the platform's form, collect their name, email, department, leave dates, and reason. Send the request for approval using the approval feature. If approved, add the request to Google Sheets and notify the employee. If rejected, send the employee a rejection notification.",
+      "expected": [
+        "form.on-submit",
+        "flow-control.wait",
+        "flow-control.if",
+        "transform.edit-fields",
+        "google-sheets.add-row",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 2702.0,
+      "status": "draft",
+      "actual": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "flow-control.approval",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s6: Step 's6' (Notify the employee that their leave request has been approved.) depends on a branch condition ('s4') without naming which branch it belongs to; it was placed on the main path instead of a branch — confirm the branch it should run on.",
+        "resolve: resolve: step 's6' inherited its unresolved dependency from 's3'.",
+        "resolve: resolve: s4: condition left = '{{node:s3/Approval.Decision}}' (matched 'approval_status' (TEXT, concept 0.80)).",
+        "assumption: The 'platform's form' and 'approval feature' refer to the same application where the trigger occurs.",
+        "assumption: Notifications to the employee are sent via email, as is standard for such workflows, though the specific channel is not explicitly stated.",
+        "assumption: The approval status is a binary outcome (approved/rejected) as implied by the conditional logic.",
+        "config: assumption: The AI extraction result (Intelligence.Result) is a JSON object containing the extracted fields, but since individual fields are not exposed as separate upstream mappings, the entire result object is referenced in the Google Sheets values and email steps where specific field valu",
+        "config: assumption: The approval decision value 'approved' is assumed to be the exact string returned by the approval node.",
+        "config: assumption: The form submission data is passed as text to the AI operation for extraction.",
+        "config: s2: omitted 'question': not applicable to the selected mode.",
+        "config: s3: 'approvalFields' wired to Intelligence.Result (path selector 'approvalFields' ← nearest producer's structured output 'Intelligence.Result'). Replaced proposal 'Name, Email, Department, Leave Dates, Reason'."
+      ],
+      "scores": {
+        "precision": 0.7143,
+        "recall": 0.7143,
+        "f1": 0.7143,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "flow-control.wait",
+          "transform.edit-fields"
+        ],
+        "extra": [
+          "flow-control.approval",
+          "muntq.ai-operation"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D03-d03-employee-leave-approval.muntq.json",
+      "unresolved": [
+        "s5: Specific Google Sheets spreadsheet ID or URL is missing.",
+        "s6: Specific email service or notification channel for employee notifications is missing.",
+        "s7: Specific email service or notification channel for employee notifications is missing.",
+        "s1: Specific platform name for the form and approval feature is missing.",
+        "Step 's6' (Notify the employee that their leave request has been approved.) depends on a branch condition ('s4') without naming which branch it belongs to; it was placed on the main path instead of a branch — confirm the branch it should run on.",
+        "s1: redirectUrl",
+        "s3: notifyEmail (Approver email address)",
+        "s5: spreadsheetId",
+        "s5: sheetName",
+        "s6: to (Employee email address)",
+        "s7: to (Employee email address)"
+      ],
+      "keys": [
+        "start-the-workflow-when-a-leave-request-form-is-",
+        "extract-name-email-department-leave-dates-and-re",
+        "send-the-leave-request-for-approval-using-the-pl",
+        "approval-status-equals-approved",
+        "add-the-approved-leave-request-details-to-google",
+        "notify-the-employee-that-their-leave-request-has",
+        "send-a-rejection-notification-to-the-employee"
+      ],
+      "node_count": 7
+    },
+    {
+      "id": "D04",
+      "title": "D04 — Webhook Order Processing",
+      "prompt": "Whenever a new order is received through a webhook, calculate the order total using a Code node. Send the order details to an external order API using an HTTP request. If the order is submitted successfully, send a confirmation email to the customer. Otherwise, notify the operations team.",
+      "expected": [
+        "webhook.on-request",
+        "code.run-code",
+        "http.api-request",
+        "flow-control.if",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 76.6,
+      "status": "draft",
+      "actual": [
+        "webhook.on-request",
+        "code.run-code",
+        "http.api-request",
+        "flow-control.if",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s4: Condition 'success equals true' tests 's3' which declares no outputs; its branch rules were not configured.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'success' of the HTTP request is determined by a standard HTTP 2xx status code or a specific success field in the response body.",
+        "assumption: The customer's email address is available in the incoming webhook payload.",
+        "assumption: The operations team is notified via email, as no specific channel was specified.",
+        "config: assumption: The webhook payload contains a 'total' field or the total can be derived from it.",
+        "config: assumption: The HTTP request success is determined by a 200 status code.",
+        "config: assumption: The Code node output is accessible via {{node:s2/Body}} for mapping purposes."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exact": true,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D04-d04-webhook-order-processing.muntq.json",
+      "unresolved": [
+        "s1: Webhook URL or endpoint details",
+        "s3: External order API endpoint URL",
+        "s3: Authentication details for the external order API",
+        "s5: Customer email address source or field",
+        "s6: Operations team notification method (email, Slack, etc.) and recipient details",
+        "s2: Logic for calculating the order total (e.g., sum of line items, tax, shipping)",
+        "External order API URL for step s3",
+        "Customer email address for step s5",
+        "Operations team email address for step s6",
+        "Node 'Submit the order details and calculated total to the external order API.' (s3) needs a value for 'url'.",
+        "Node 'Send a confirmation email to the customer.' (s5) needs a value for 'to'.",
+        "Node 'Notify the operations team about the failed submission.' (s6) needs a value for 'to'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-new-order-is-received-",
+        "calculate-the-total-amount-for-the-order",
+        "submit-the-order-details-and-calculated-total-to",
+        "success-equals-true",
+        "send-a-confirmation-email-to-the-customer",
+        "notify-the-operations-team-about-the-failed-subm"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "D05",
+      "title": "D05 — Support Email Classification",
+      "prompt": "Whenever a new email arrives in Outlook, use MUNTQ to classify it as Technical, Billing, or General Inquiry. If it is technical, send a notification to the technical team. If it is billing-related, notify the finance team. For general inquiries, reply to the customer confirming receipt.",
+      "expected": [
+        "outlook.message-received",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "flow-control.if",
+        "gmail.send-message",
+        "gmail.send-message",
+        "outlook.reply-email"
+      ],
+      "elapsed_s": 957.3,
+      "status": "draft",
+      "actual": [
+        "outlook.message-received",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "outlook.send-message",
+        "flow-control.if",
+        "outlook.send-message",
+        "flow-control.if",
+        "outlook.reply-email"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s3: condition left = '{{node:s2/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: s5: condition left = '{{node:s2/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: s7: condition left = '{{node:s2/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: Condition node s7 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: MUNTQ is an external classification service or tool that accepts email content and returns a category label.",
+        "assumption: The classification output from MUNTQ is a single categorical value matching one of the three specified types.",
+        "assumption: Notifications to teams are sent via email or a similar standard messaging channel.",
+        "config: assumption: The MUNTQ classification result is a string matching one of the three categories exactly.",
+        "config: assumption: The email subject is a sufficient proxy for the email content for classification purposes.",
+        "config: assumption: The customer's email address from the incoming message is used as the reply-to address for general inquiries.",
+        "config: s2: omitted 'question': not applicable to the selected mode."
+      ],
+      "scores": {
+        "precision": 0.625,
+        "recall": 0.7143,
+        "f1": 0.6667,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "gmail.send-message",
+          "gmail.send-message"
+        ],
+        "extra": [
+          "flow-control.if",
+          "outlook.send-message",
+          "outlook.send-message"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D05-d05-support-email-classification.muntq.json",
+      "unresolved": [
+        "Specific contact details or distribution list for the technical team (step s4)",
+        "Specific contact details or distribution list for the finance team (step s6)",
+        "Exact wording or template for the customer receipt confirmation reply (step s8)",
+        "Node 'Classify the email as Technical, Billing, or General Inquiry using MUNTQ' (s2) needs 'sourceText', but none of the upstream outputs matches it (typed data-flow mismatch).",
+        "Recipient email address for the technical team (s4)",
+        "Recipient email address for the finance team (s6)",
+        "Email body content for MUNTQ classification (s2) - only subject is available from the trigger",
+        "Node 'Send a notification to the technical team' (s4) needs a value for 'to'.",
+        "Node 'Notify the finance team' (s6) needs a value for 'to'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-new-email-arrives-in-o",
+        "classify-the-email-as-technical-billing-or-gener",
+        "classification-equals-technical",
+        "send-a-notification-to-the-technical-team",
+        "classification-equals-billing",
+        "notify-the-finance-team",
+        "classification-equals-general-inquiry",
+        "reply-to-the-customer-confirming-receipt"
+      ],
+      "node_count": 8
+    },
+    {
+      "id": "D06",
+      "title": "D06 — Monthly Support Report",
+      "prompt": "At the end of each month, retrieve completed support records from Google Sheets. Use a Code node to calculate the total number of cases and average resolution time. Create a new Google spreadsheet, add the calculated results, and email the report to the support manager.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "code.run-code",
+        "google-sheets.create-spreadsheet",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 1563.6,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "code.run-code",
+        "google-sheets.create-spreadsheet",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: Step 's3' (Calculate the total number of cases and average resolution time) could not be resolved to an available node — best available candidate 'code.run-code' scored 0.16 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "resolve: resolve: step 's4' inherited its unresolved dependency from 's2'.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'report' emailed is the newly created Google spreadsheet or a link to it.",
+        "assumption: The trigger 'end of each month' implies a scheduled trigger.",
+        "assumption: Gmail is used for sending the email as it is a standard email capability in the deployment.",
+        "assumption: The 'Code node' refers to a specific node type in the automation platform (e.g., n8n, Zapier) for executing custom logic",
+        "assumption: The 'report' emailed is the newly created Google spreadsheet or a link to it",
+        "assumption: The trigger 'end of each month' implies a scheduled trigger (e.g., cron job) rather than an event-based trigger",
+        "config: assumption: 'End of each month' is interpreted as the 1st day of the following month at 09:00.",
+        "config: assumption: The 'Code node' mentioned in the request is not present in the plan steps, so its outputs are unavailable for mapping.",
+        "config: assumption: The email report is sent as text, not as an attached file, due to lack of attachment source in the workflow."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exact": true,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D06-d06-monthly-support-report.muntq.json",
+      "unresolved": [
+        "The specific Google Sheets spreadsheet ID or name containing the support records is missing for step s2.",
+        "The email address of the support manager is missing for step s6.",
+        "The specific definition of 'completed' status in the support records is missing for step s2.",
+        "The format of the 'resolution time' data in the source sheet is missing for step s3.",
+        "Source Google Sheet ID (s2.spreadsheetId)",
+        "Source Google Sheet Name (s2.sheetName)",
+        "Calculated Total Cases value (s5.values[0][1])",
+        "Calculated Average Resolution Time value (s5.values[1][1])",
+        "Support Manager Email Address (s6.to)",
+        "Node 'Retrieve completed support records from the source Google Sheet' (s2) needs a value for 'spreadsheetId'.",
+        "Node 'Retrieve completed support records from the source Google Sheet' (s2) needs a value for 'sheetName'.",
+        "Node 'Email the report to the support manager' (s6) needs a value for 'to'.",
+        "Source Google Sheet ID (s2)",
+        "Source Google Sheet Name (s2)",
+        "Support Manager Email Address (s6)"
+      ],
+      "keys": [
+        "start-the-workflow-at-the-end-of-each-month",
+        "retrieve-completed-support-records-from-the-sour",
+        "use-a-code-node-to-calculate-the-total-number-of",
+        "create-a-new-google-spreadsheet-to-hold-the-repo",
+        "add-the-calculated-metrics-to-the-new-spreadshee",
+        "email-the-report-to-the-support-manager"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "D07",
+      "title": "D07 — Low Inventory Report",
+      "prompt": "Every morning, retrieve inventory records from an external API. Use pagination to retrieve all available records. Find products with a quantity below 10, convert the results into a CSV file, and email the file to the purchasing team.",
+      "expected": [
+        "schedule.every",
+        "http.api-request",
+        "code.run-code",
+        "transform.convert-to-file",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 2090.1,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "http.api-request",
+        "flow-control.filter",
+        "transform.convert-to-file",
+        "gmail.send-message"
+      ],
+      "validation_errors": [
+        {
+          "code": "EMPTY_CONDITIONS",
+          "message": "Node 'filter-inventory-records-to-keep-only-items-with' (flow-control.filter): declares conditions but configures none — the branch would never evaluate.",
+          "node": "filter-inventory-records-to-keep-only-items-with"
+        }
+      ],
+      "notes": [
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'external API' is a generic HTTP API that supports standard pagination parameters.",
+        "assumption: The 'purchasing team' is a single email address or distribution list.",
+        "assumption: Gmail is used as the email application since none was specified.",
+        "assumption: The email application is not specified, so a generic email action is assumed.",
+        "config: assumption: The API uses a standard 'next' link for pagination",
+        "config: assumption: The filter node supports the 'is less than' operator",
+        "config: assumption: The CSV conversion node accepts a reference to the filtered data as input",
+        "config: s3: malformed reference '{{node:<field-from-s2>/quantity}}' removed.",
+        "config: s3: 'conditions': dropped 1 rule(s) whose left-hand side was removed with an unresolvable reference.",
+        "config: s3: 'conditions': no evaluable rule remains — left as an empty rule set.",
+        "config: s4: malformed reference '{{node:<field-from-s3>}}' removed."
+      ],
+      "scores": {
+        "precision": 0.8,
+        "recall": 0.8,
+        "f1": 0.8,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "code.run-code"
+        ],
+        "extra": [
+          "flow-control.filter"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D07-d07-low-inventory-report.muntq.json",
+      "unresolved": [
+        "s1: Specific time for 'every morning' is not defined.",
+        "s2: External API endpoint URL is missing.",
+        "s2: API authentication credentials are missing.",
+        "s5: Purchasing team email address is missing.",
+        "s5: Email application is not specified (Gmail assumed).",
+        "API URL for inventory records",
+        "Recipient email address for the purchasing team",
+        "Exact field name for quantity in the API response",
+        "Node 'Email the CSV file to the purchasing team.' (s5) needs a value for 'to'.",
+        "s2: url",
+        "s3: conditions[0].rules[0].left",
+        "s4: base64",
+        "s5: to",
+        "Node 'Retrieve all inventory records from the external API using pagination.' (s2) needs a value for 'url'."
+      ],
+      "keys": [
+        "start-the-workflow-on-a-daily-morning-schedule",
+        "retrieve-all-inventory-records-from-the-external",
+        "filter-inventory-records-to-keep-only-items-with",
+        "convert-the-filtered-low-stock-records-into-a-cs",
+        "email-the-csv-file-to-the-purchasing-team"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "D08",
+      "title": "D08 — Pending Order Status Update",
+      "prompt": "Every morning, retrieve order records from Google Sheets. Check which orders have a Pending status. If an order's amount is greater than 50,000, update its status to Requires Review. Otherwise, update it to Processing. Use the existing row number to update each record.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "code.run-code",
+        "flow-control.if",
+        "google-sheets.update-row"
+      ],
+      "elapsed_s": 2551.4,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "flow-control.filter",
+        "flow-control.if",
+        "google-sheets.update-row",
+        "google-sheets.update-row"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s4: condition left = '{{node:s2/Sheet_Data.amount}}' ('amount' is a key of the row-shaped output 'Sheet_Data').",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'amount' field is numeric and directly comparable to 50,000",
+        "assumption: The 'status' field is a text field that can be updated to 'Requires Review' or 'Processing'",
+        "assumption: The row number is available in the retrieved records and can be used for targeted updates",
+        "config: assumption: The Google Sheets column for status is named 'status'.",
+        "config: assumption: The Google Sheets column for amount is named 'amount'.",
+        "config: assumption: The workflow runs at 09:00 daily."
+      ],
+      "scores": {
+        "precision": 0.6667,
+        "recall": 0.8,
+        "f1": 0.7273,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "code.run-code"
+        ],
+        "extra": [
+          "flow-control.filter",
+          "google-sheets.update-row"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D08-d08-pending-order-status-update.muntq.json",
+      "unresolved": [
+        "Specific Google Sheets spreadsheet ID or name is missing for step s2",
+        "Exact column names for status and amount are missing for steps s3 and s4",
+        "Specific time for 'every morning' is missing for step s1",
+        "spreadsheetId",
+        "sheetName",
+        "Node 'Retrieve order records from Google Sheets' (s2) needs a value for 'spreadsheetId'.",
+        "Node 'Retrieve order records from Google Sheets' (s2) needs a value for 'sheetName'.",
+        "Node 'Update order status to Requires Review' (s5) needs a value for 'spreadsheetId'.",
+        "Node 'Update order status to Requires Review' (s5) needs a value for 'sheetName'.",
+        "Node 'Update order status to Processing' (s6) needs a value for 'spreadsheetId'.",
+        "Node 'Update order status to Processing' (s6) needs a value for 'sheetName'."
+      ],
+      "keys": [
+        "start-the-workflow-on-a-daily-schedule",
+        "retrieve-order-records-from-google-sheets",
+        "filter-order-records-to-keep-only-those-with-pen",
+        "amount-50000",
+        "update-order-status-to-requires-review",
+        "update-order-status-to-processing"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "D09",
+      "title": "D09 — Customer Feedback Analysis",
+      "prompt": "Whenever a customer submits feedback through the platform's form, collect their name, email, rating, and comments. Use MUNTQ to classify the feedback as Positive, Neutral, or Negative and generate a short summary. Save the original feedback, category, and summary in Google Sheets. If the feedback is negative, send a notification to the support manager.",
+      "expected": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 2879.7,
+      "status": "draft",
+      "actual": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "outlook.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s4: condition left = '{{node:s2/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: Condition node s4 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The form submission trigger provides the name, email, rating, and comments fields directly.",
+        "assumption: MUNTQ returns a structured output containing both the classification category and the generated summary.",
+        "assumption: The notification to the support manager is sent via a standard channel (e.g., email or Slack) once the negative classification is confirmed.",
+        "config: assumption: The 'Extract (with AI)' operation is used to generate both the classification label and the summary in a single step.",
+        "config: assumption: The 'Intelligence.Result' output from the AI node is a JSON object containing 'label' and 'summary' fields.",
+        "config: assumption: The condition in s4 compares the entire result object or assumes the node can handle the comparison if the specific field path is not directly mappable in the 'left' field of the condition rule.",
+        "config: s2: omitted 'schema': not applicable to the selected mode.",
+        "config: s2: 'schema' filled from the catalog's own default for Extract."
+      ],
+      "scores": {
+        "precision": 0.8,
+        "recall": 0.8,
+        "f1": 0.8,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "gmail.send-message"
+        ],
+        "extra": [
+          "outlook.send-message"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D09-d09-customer-feedback-analysis.muntq.json",
+      "unresolved": [
+        "Google Sheets spreadsheet ID or URL is missing for step s3",
+        "Support manager's contact details (email or notification channel) are missing for step s5",
+        "Google Sheets spreadsheetId",
+        "Google Sheets sheetName",
+        "Support manager email address",
+        "Node 'Save the original feedback, category, and summary to Google Sheets' (s3) needs a value for 'spreadsheetId'.",
+        "Node 'Save the original feedback, category, and summary to Google Sheets' (s3) needs a value for 'sheetName'.",
+        "Node 'Send a notification to the support manager about the negative feedback' (s5) needs a value for 'to'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-customer-submits-the-f",
+        "classify-the-feedback-as-positive-neutral-or-neg",
+        "save-the-original-feedback-category-and-summary-",
+        "feedback-category-equals-negative",
+        "send-a-notification-to-the-support-manager-about"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "D10",
+      "title": "D10 — Monthly Spreadsheet Export",
+      "prompt": "At the end of each month, retrieve records from the completed-import tab in Google Sheets. Convert the records into a CSV file and email it to the data owner. After the email is sent successfully, delete the temporary sheet while keeping the spreadsheet file and its other tabs intact.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "transform.convert-to-file",
+        "gmail.send-message",
+        "google-sheets.delete-sheet"
+      ],
+      "elapsed_s": 780.6,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "transform.convert-to-file",
+        "gmail.send-message",
+        "flow-control.if",
+        "google-sheets.delete-sheet"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s5: Condition 'status equals success' tests 's4', but none of its outputs (Message.Id, Message.ThreadId, Message.To, Message.Attachments) can be evaluated with 'is equal to'; its branch rules were not configured.",
+        "resolve: resolve: Condition node s5 is missing the 'false' route; it must be connected.",
+        "assumption: The 'completed-import' tab is the specific tab to be deleted after the process.",
+        "assumption: Gmail is used for sending the email as it is a common default and available in the deployment.",
+        "assumption: The email application is not specified, so the action is generic 'email'.",
+        "config: assumption: The 'end of month' is interpreted as the 28th of every month to ensure the workflow runs in all months.",
+        "config: assumption: The email delivery is considered successful if the Message.Id is not empty.",
+        "config: s3: omitted 'base64': not applicable to the selected mode.",
+        "config: s3: 'rowsFrom' wired to Sheet_Data (path selector 'rowsFrom' ← nearest producer's structured output 'Sheet_Data')."
+      ],
+      "scores": {
+        "precision": 0.8333,
+        "recall": 1.0,
+        "f1": 0.9091,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": [
+          "flow-control.if"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D10-d10-monthly-spreadsheet-export.muntq.json",
+      "unresolved": [
+        "Email address of the data owner is missing for step s4.",
+        "Specific Google Sheets spreadsheet ID or URL is missing for steps s2 and s6.",
+        "Email application is not specified; Gmail was assumed for step s4.",
+        "Condition 'status equals success' tests 's4', but none of its outputs (Message.Id, Message.ThreadId, Message.To, Message.Attachments) can be evaluated with 'is equal to'; its branch rules were not configured.",
+        "spreadsheetId for Google Sheets",
+        "Recipient email address for the data owner",
+        "Node 'Retrieve records from the 'completed-import' tab in Google Sheets.' (s2) needs a value for 'spreadsheetId'.",
+        "Node 'Email the CSV file to the data owner.' (s4) needs a value for 'to'.",
+        "Node 'Delete the 'completed-import' tab from the spreadsheet.' (s6) needs a value for 'spreadsheetId'."
+      ],
+      "keys": [
+        "start-the-workflow-at-the-end-of-each-month",
+        "retrieve-records-from-the-completed-import-tab-i",
+        "convert-the-retrieved-records-into-a-csv-file",
+        "email-the-csv-file-to-the-data-owner",
+        "status-equals-success",
+        "delete-the-completed-import-tab-from-the-spreads"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "M01",
+      "title": "M01 — Priority Order Router with Parallel Fulfillment",
+      "prompt": "Whenever a new order is received through a webhook, fetch the customer's account tier from the external CRM API using an HTTP request. Use a Router to split the flow three ways on the account tier: gold-tier orders create a record in SAP for expedited processing, silver-tier orders add a row to the Google Sheets order log, and all other orders go for manual approval first. Merge the paths with a Join and send one summary email to the operations team.",
+      "expected": [
+        "webhook.on-request",
+        "http.api-request",
+        "flow-control.router",
+        "sap.create-record",
+        "google-sheets.add-row",
+        "flow-control.approval",
+        "flow-control.join",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 1208.7,
+      "status": "draft",
+      "actual": [
+        "webhook.on-request",
+        "http.api-request",
+        "flow-control.if",
+        "sap.create-record",
+        "flow-control.join",
+        "gmail.send-message",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "flow-control.approval"
+      ],
+      "validation_errors": [
+        {
+          "code": "EMPTY_CONDITIONS",
+          "message": "Node 'account-tier-equals-gold' (flow-control.if): declares conditions but configures none — the branch would never evaluate.",
+          "node": "account-tier-equals-gold"
+        },
+        {
+          "code": "EMPTY_CONDITIONS",
+          "message": "Node 'account-tier-equals-silver' (flow-control.if): declares conditions but configures none — the branch would never evaluate.",
+          "node": "account-tier-equals-silver"
+        }
+      ],
+      "notes": [
+        "plan: Requirement 'route_by_tier' was not referenced; attached to step s9.",
+        "resolve: resolve: s3: Condition 'account_tier equals gold' tests 's2' which declares no outputs; its branch rules were not configured.",
+        "resolve: resolve: s5: Condition 'account_tier equals silver' tests 's2' which declares no outputs; its branch rules were not configured.",
+        "assumption: The 'other' tier branch includes all tiers that are not gold or silver",
+        "assumption: The summary email is sent after all branches have completed their respective actions",
+        "assumption: The CRM API returns the account tier in a standard field name",
+        "config: assumption: The account tier values are the literal strings 'Gold' and 'Silver' as used in the router conditions.",
+        "config: assumption: The CRM lookup is a GET request with no pagination.",
+        "config: assumption: The approval scope is 'Entire batch' (single order per webhook run).",
+        "config: assumption: The summary email is plain text.",
+        "config: s3: malformed reference '{{node:<field-from-s2>}}' removed.",
+        "config: s3: 'conditions': dropped 1 rule(s) whose left-hand side was removed with an unresolvable reference."
+      ],
+      "scores": {
+        "precision": 0.7778,
+        "recall": 0.875,
+        "f1": 0.8235,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "flow-control.router"
+        ],
+        "extra": [
+          "flow-control.if",
+          "flow-control.if"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M01-m01-priority-order-router-with-parallel-.muntq.json",
+      "unresolved": [
+        "Webhook URL or endpoint details for s1",
+        "CRM API endpoint and authentication credentials for s2",
+        "SAP system connection details for s4",
+        "Google Sheets spreadsheet ID and sheet name for s6",
+        "Operations team email address for s9",
+        "Definition of 'other' tiers (e.g., bronze, basic, unknown) for s5",
+        "Condition 'account_tier equals gold' tests 's2' which declares no outputs; its branch rules were not configured.",
+        "Condition 'account_tier equals silver' tests 's2' which declares no outputs; its branch rules were not configured.",
+        "External CRM API endpoint (url) and its authentication (s2)",
+        "Customer identifier to look up in the CRM (s2)",
+        "Exact output field path from s2 holding the account tier (s3, s5)",
+        "SAP OData service path and record payload (s4)",
+        "Google Sheets spreadsheet id, sheet name, and row values (s6)",
+        "Approver email address (s7)",
+        "Operations team email address and summary subject (s9)",
+        "Node 'Fetch the customer's account tier from the external CRM API.' (s2) needs a value for 'url'.",
+        "Node 'Create a record in SAP for expedited processing.' (s4) needs a value for 'servicePath'.",
+        "Node 'Create a record in SAP for expedited processing.' (s4) needs a value for 'record'.",
+        "Node 'Add a row to the Google Sheets order log.' (s6) needs a value for 'spreadsheetId'.",
+        "Node 'Add a row to the Google Sheets order log.' (s6) needs a value for 'sheetName'.",
+        "Node 'Send the order for manual approval.' (s7) needs a value for 'notifyEmail'.",
+        "Node 'Send a summary email to the operations team.' (s9) needs a value for 'to'.",
+        "Node 'Send a summary email to the operations team.' (s9) needs a value for 'subject'.",
+        "Webhook URL or endpoint details",
+        "CRM API endpoint and authentication credentials",
+        "SAP system connection details",
+        "Google Sheets spreadsheet ID and sheet name",
+        "Operations team email address",
+        "Definition of 'other' tiers (e.g., bronze, basic, unknown)",
+        "External CRM API endpoint (url) for s2",
+        "CRM API authentication method and credentials for s2",
+        "Exact CRM response field path for the account tier (referenced in s3 and s5)",
+        "SAP servicePath and record payload for s4",
+        "Google Sheets spreadsheetId, sheetName, and row values for s6",
+        "Approver email address for s7",
+        "Operations team email address and subject line for s9"
+      ],
+      "keys": [
+        "start-the-workflow-when-a-new-order-is-received-",
+        "fetch-the-customer-s-account-tier-from-the-exter",
+        "account-tier-equals-gold",
+        "create-a-record-in-sap-for-expedited-processing",
+        "merge-the-three-processing-paths",
+        "send-a-summary-email-to-the-operations-team",
+        "account-tier-equals-silver",
+        "add-a-row-to-the-google-sheets-order-log",
+        "send-the-order-for-manual-approval"
+      ],
+      "node_count": 9
+    },
+    {
+      "id": "M02",
+      "title": "M02 — Hourly Survey Batch Loop",
+      "prompt": "Every hour, retrieve new survey responses from Google Sheets. Use a Loop node to process them in batches of 50. For each batch, run a MUNTQ AI operation to summarize the comments, add one summary row to the feedback workbook, and if any score in the batch is below 3, email the support lead about it.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "flow-control.loop",
+        "muntq.ai-operation",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 1947.4,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "muntq.ai-operation",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "outlook.send-message"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Process responses in batches of 50 using a Loop node' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's3' (Process survey responses in batches of 50) could not be resolved to an available node — no available node performs the required operation(s) [trigger.form_submit] for provider 'muntq' — a branching node cannot serve a plain action step; a join node cannot serve a plain a",
+        "resolve: resolve: step 's4' inherited its unresolved dependency from 's2'.",
+        "resolve: resolve: step 's6' inherited its unresolved dependency from 's2'.",
+        "resolve: resolve: s6: condition left = '{{node:s2/Sheet_Data.score}}' ('score' is a key of the row-shaped output 'Sheet_Data').",
+        "resolve: resolve: Condition node s6 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'feedback workbook' is a Google Sheet, as Google Sheets is the only spreadsheet application mentioned.",
+        "assumption: The email application is Outlook, as it is a common default for enterprise automation, though Gmail or other providers are possible.",
+        "assumption: The 'score' field is a numeric column in the survey response data.",
+        "assumption: The loop processes batches sequentially.",
+        "config: assumption: The 'score' field is part of the Sheet_Data object in s2.",
+        "config: assumption: The MUNTQ AI operation will return a summary string in the 'summary' property of the result."
+      ],
+      "scores": {
+        "precision": 0.8333,
+        "recall": 0.7143,
+        "f1": 0.7692,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "flow-control.loop",
+          "gmail.send-message"
+        ],
+        "extra": [
+          "outlook.send-message"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M02-m02-hourly-survey-batch-loop.muntq.json",
+      "unresolved": [
+        "Specific Google Sheets ID or URL for survey responses (step s2)",
+        "Specific Google Sheets ID or URL for the feedback workbook (step s5)",
+        "Email address of the support lead (step s7)",
+        "Specific MUNTQ AI operation name or configuration (step s4)",
+        "Definition of 'new' survey responses (e.g., timestamp filter, status column) (step s2)",
+        "Step 's3' (Process survey responses in batches of 50) could not be resolved to an available node — no available node performs the required operation(s) [trigger.form_submit] for provider 'muntq' — a branching node cannot serve a plain action step; a join node cannot serve a plain action step. The re",
+        "Node 'Summarize comments for the current batch using MUNTQ AI' (s4) needs 'sourceText', but none of the upstream outputs matches it (typed data-flow mismatch).",
+        "spreadsheetId for s2",
+        "sheetName for s2",
+        "spreadsheetId for s5",
+        "sheetName for s5",
+        "to for s7",
+        "Node 'Retrieve new survey responses from Google Sheets' (s2) needs a value for 'spreadsheetId'.",
+        "Node 'Retrieve new survey responses from Google Sheets' (s2) needs a value for 'sheetName'.",
+        "Node 'Append the batch summary row to the feedback workbook' (s5) needs a value for 'spreadsheetId'.",
+        "Node 'Append the batch summary row to the feedback workbook' (s5) needs a value for 'sheetName'.",
+        "Node 'Email the support lead about low scores in the batch' (s7) needs a value for 'to'.",
+        "Google Sheets spreadsheet ID for survey responses (s2)",
+        "Google Sheets sheet name for survey responses (s2)",
+        "Google Sheets spreadsheet ID for feedback workbook (s5)",
+        "Google Sheets sheet name for feedback workbook (s5)",
+        "Email address of the support lead (s7)"
+      ],
+      "keys": [
+        "start-the-workflow-on-an-hourly-schedule",
+        "retrieve-new-survey-responses-from-google-sheets",
+        "summarize-comments-for-the-current-batch-using-m",
+        "append-the-batch-summary-row-to-the-feedback-wor",
+        "score-less-than-3",
+        "email-the-support-lead-about-low-scores-in-the-b"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "M03",
+      "title": "M03 — Delayed Approval with Wait",
+      "prompt": "Whenever someone submits a travel request through the platform's form, extract the requester's name, department, destination, and dates with MUNTQ. Send the request for approval using the approval feature, then use a Wait node to pause the run for 2 days before sending a reminder email to the approver. If approved, add the request to Google Sheets and notify the requester by email; if rejected, notify the requester with the rejection reason.",
+      "expected": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "flow-control.approval",
+        "flow-control.wait",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 2368.8,
+      "status": "draft",
+      "actual": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "flow-control.approval",
+        "flow-control.approval",
+        "gmail.send-message",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s6: Condition 'approval status equals approved' tests 's5', but none of its outputs (Message.Id, Message.ThreadId, Message.To, Message.Attachments) can be evaluated with 'is equal to'; its branch rules were not configured.",
+        "assumption: The 'platform' refers to the automation builder's native form and approval features.",
+        "assumption: The 'Wait node' is a standard delay action in the automation platform.",
+        "assumption: The approval decision (approved/rejected) is available after the 'send_for_approval' action completes.",
+        "assumption: The 'rejection reason' is a field available in the approval result.",
+        "assumption: The approval decision (approved/rejected) is available after the 'send_for_approval' action completes, and the wait/reminder happens in parallel or before the final notification, but the branching logic depends on the approval status.",
+        "config: assumption: The 'Wait' node in the plan is implemented using the 'flow-control.approval' node as a pause mechanism, since no dedicated wait node type was provided in the catalog for this step.",
+        "config: assumption: The AI extraction result (Intelligence.Result) is assumed to contain the structured data needed for the Sheets row and approval fields, even though the specific field paths within the result object are not explicitly mapped in the catalog outputs.",
+        "config: s2: omitted 'question': not applicable to the selected mode.",
+        "config: s3: 'approvalFields' wired to Intelligence.Result (path selector 'approvalFields' ← nearest producer's structured output 'Intelligence.Result'). Replaced proposal 'Requester: {{node:s2/Intelligence.Result}}\nDepartment: {{node:s2/Intelligence.Result}}\nDestination: {{node:s2/Intelligence.Resul",
+        "config: s4: 'approvalFields' wired to Intelligence.Result (path selector 'approvalFields' ← nearest producer's structured output 'Intelligence.Result')."
+      ],
+      "scores": {
+        "precision": 0.7778,
+        "recall": 0.875,
+        "f1": 0.8235,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "flow-control.wait"
+        ],
+        "extra": [
+          "flow-control.approval",
+          "gmail.send-message"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M03-m03-delayed-approval-with-wait.muntq.json",
+      "unresolved": [
+        "Specific Google Sheets spreadsheet ID or name for s7",
+        "Approver's email address or method to identify the approver for s5",
+        "Requester's email address field name in the form data for s8 and s9",
+        "Specific email subject lines or templates for approval, rejection, and reminder for s5, s8, and s9",
+        "Condition 'approval status equals approved' tests 's5', but none of its outputs (Message.Id, Message.ThreadId, Message.To, Message.Attachments) can be evaluated with 'is equal to'; its branch rules were not configured.",
+        "Does the 'Wait node' pause occur before or after the approval decision is made? The request says 'pause... before sending a reminder', implying the wait happens after approval is sent, but it's unclear if the wait blocks the approval decision or just the reminder.",
+        "Is the 'approval feature' a specific application or a generic platform feature? If specific, which one?",
+        "Approver email address for s3, s4, and s5",
+        "Requester email address for s8",
+        "Google Sheets spreadsheet ID and sheet name for s7",
+        "Node 'Notify the requester by email with the rejection reason' (s9) needs a value for 'to'.",
+        "Node 'Notify the requester by email with the rejection reason' (s9) needs a value for 'subject'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-travel-request-form-is",
+        "extract-requester-name-department-destination-an",
+        "send-the-travel-request-for-approval",
+        "pause-the-workflow-for-2-days",
+        "send-a-reminder-email-to-the-approver",
+        "approval-status-equals-approved",
+        "add-the-approved-travel-request-to-google-sheets",
+        "notify-the-requester-by-email-that-the-request-w",
+        "notify-the-requester-by-email-with-the-rejection"
+      ],
+      "node_count": 9
+    },
+    {
+      "id": "M04",
+      "title": "M04 — Gmail Triage with Reply and Escalation",
+      "prompt": "Whenever a new email arrives in Gmail, use MUNTQ to classify it as a question, complaint, or spam. For questions, send an email to the sender with the canned help-center answer and save the exchange as a row in Google Sheets. For complaints, send an email to the escalation manager and create a record in SAP for tracking. Ignore spam.",
+      "expected": [
+        "gmail.message-received",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "flow-control.if",
+        "gmail.send-message",
+        "gmail.send-message",
+        "google-sheets.add-row",
+        "sap.create-record"
+      ],
+      "elapsed_s": 102.5,
+      "status": "draft",
+      "actual": [
+        "gmail.message-received",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "gmail.reply-email",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "gmail.send-message",
+        "sap.create-record"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s3: condition left = '{{node:s2/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: s6: condition left = '{{node:s2/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: Condition node s6 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'canned help-center answer' is a static text or template available to the automation.",
+        "assumption: The 'escalation manager' is a specific, known email address.",
+        "assumption: The 'record in SAP' refers to a standard tracking object or ticket.",
+        "assumption: The 'exchange' saved to Google Sheets includes the original email and the reply sent.",
+        "config: assumption: The MUNTQ classification result is returned as a string matching the enum values.",
+        "config: assumption: The Google Sheets row includes Sender, Subject, Classification, and Reply ID.",
+        "config: assumption: The SAP record is an 'Incident' or similar tracking entity.",
+        "config: s2: omitted 'question': not applicable to the selected mode."
+      ],
+      "scores": {
+        "precision": 0.875,
+        "recall": 0.875,
+        "f1": 0.875,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "gmail.send-message"
+        ],
+        "extra": [
+          "gmail.reply-email"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M04-m04-gmail-triage-with-reply-and-escalati.muntq.json",
+      "unresolved": [
+        "s4: The specific canned help-center answer text or source is missing.",
+        "s7: The email address of the escalation manager is missing.",
+        "s5: The specific Google Sheets spreadsheet ID or name is missing.",
+        "s8: The specific SAP module or transaction code for creating the tracking record is missing.",
+        "s5: The specific fields to be saved in the Google Sheets row are missing.",
+        "Node 'Classify the incoming email as a question, complaint, or spam using MUNTQ.' (s2) needs 'sourceText', but none of the upstream outputs matches it (typed data-flow mismatch).",
+        "s2: Email body content is not available in upstream mappings; using Subject as a proxy.",
+        "s5: Google Sheets spreadsheetId and sheetName are missing.",
+        "s7: Escalation manager email address is missing.",
+        "s8: SAP entity type is not specified.",
+        "Node 'Save the email exchange as a row in Google Sheets.' (s5) needs a value for 'spreadsheetId'.",
+        "Node 'Save the email exchange as a row in Google Sheets.' (s5) needs a value for 'sheetName'.",
+        "Node 'Send an email to the escalation manager.' (s7) needs a value for 'to'.",
+        "Node 'Create a tracking record in SAP for the complaint.' (s8) needs a value for 'servicePath'.",
+        "Node 'Create a tracking record in SAP for the complaint.' (s8) needs a value for 'record'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-new-email-arrives-in-g",
+        "classify-the-incoming-email-as-a-question-compla",
+        "classification-equals-question",
+        "send-a-canned-help-center-reply-to-the-sender",
+        "save-the-email-exchange-as-a-row-in-google-sheet",
+        "classification-equals-complaint",
+        "send-an-email-to-the-escalation-manager",
+        "create-a-tracking-record-in-sap-for-the-complain"
+      ],
+      "node_count": 8
+    },
+    {
+      "id": "M05",
+      "title": "M05 — Outlook Attachment Extract and Reply",
+      "prompt": "Whenever a new email arrives in Outlook with an attachment, use Outlook to fetch the full message, extract the key dates and amounts with MUNTQ, and save the extracted fields as a row in Google Sheets. Reply to the sender confirming receipt. If the extracted amount is missing, send an email to the finance team instead of the reply.",
+      "expected": [
+        "outlook.message-received",
+        "outlook.get-email",
+        "muntq.ai-operation",
+        "google-sheets.add-row",
+        "outlook.reply-email",
+        "flow-control.if",
+        "outlook.send-message"
+      ],
+      "elapsed_s": 991.5,
+      "status": "draft",
+      "actual": [
+        "outlook.message-received",
+        "outlook.reply-email",
+        "muntq.ai-operation",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "outlook.send-message",
+        "outlook.reply-email"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s5: Condition 'extracted amounts is_missing' tests 's3', but none of its outputs (Intelligence.Result, Intelligence.SchemaValid, Intelligence.FileName, Intelligence.Pages, Intelligence.Warnings, Intelligence.Model, Intelligence.RequestId) can be evaluated with 'is_missing'; its bra",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'finance team' email address is a single recipient or distribution list that the user will provide.",
+        "assumption: The extraction of 'key dates and amounts' implies specific fields that MUNTQ will identify, which are then mapped to columns in Google Sheets.",
+        "assumption: The reply to the sender and the email to the finance team are mutually exclusive based on the condition.",
+        "config: assumption: The 'hasAttachment' filter in s1 is set to true to match the request 'Whenever a new email arrives in Outlook with an attachment'.",
+        "config: assumption: The 'downloadAttachments' in s1 is set to true to ensure the attachment is available for MUNTQ extraction.",
+        "config: assumption: The MUNTQ schema in s3 is set to extract 'invoice_no' and 'total' as these are the 'key dates and amounts' mentioned in the request (though 'dates' are not explicitly in the schema, 'invoice_no' and 'total' are the most likely candidates for 'amounts').",
+        "config: assumption: The condition in s5 is set to check if the 'Intelligence.Result' is empty, as a proxy for 'amount is missing'.",
+        "config: assumption: Step s6 is assumed to be the 'else' branch of the condition in s5, replying to the sender if the amount is NOT missing.",
+        "config: assumption: The 'finance team' email step is missing from the plan. The current plan only has s6 as the reply to the sender. A new step is needed to send an email to the finance team if the amount IS missing.",
+        "config: s3: omitted 'question': not applicable to the selected mode."
+      ],
+      "scores": {
+        "precision": 0.8571,
+        "recall": 0.8571,
+        "f1": 0.8571,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "outlook.get-email"
+        ],
+        "extra": [
+          "outlook.reply-email"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M05-m05-outlook-attachment-extract-and-reply.muntq.json",
+      "unresolved": [
+        "Google Sheets spreadsheet ID or URL is missing for step s4",
+        "Finance team email address is missing for step s7",
+        "Specific column mapping for extracted fields in Google Sheets is missing for step s4",
+        "Condition 'extracted amounts is_missing' has no comparison value; supply it before the workflow can branch.",
+        "Condition 'extracted amounts is_missing' tests 's3', but none of its outputs (Intelligence.Result, Intelligence.SchemaValid, Intelligence.FileName, Intelligence.Pages, Intelligence.Warnings, Intelligence.Model, Intelligence.RequestId) can be evaluated with 'is_missing'; its branch rules were not con",
+        "Node 'Extract key dates and amounts from the email content' (s3) needs 'sourceText', but none of the upstream outputs matches it (typed data-flow mismatch).",
+        "The Google Sheets spreadsheet ID and sheet name for step s4 are not provided.",
+        "The specific column mapping for the extracted fields in Google Sheets (step s4) is not defined.",
+        "The email address of the finance team for the 'if amount missing' branch is not provided. The plan mentions 'send an email to the finance team instead of the reply', but there is no step in the plan to send an email to the finance team. Step s6 is the reply to the sender. A new step or a modificatio",
+        "The exact field path in the MUNTQ result (s3) to check for the missing amount in step s5 is not explicitly defined (e.g., is it 'Intelligence.Result.total' or just 'Intelligence.Result'?).",
+        "The 'sourceText' and 'question' fields in step s3 are required by the catalog but are not applicable for 'File / attachment' input type. They are left empty, which might cause validation errors if the catalog strictly enforces non-empty values for required fields regardless of input type.",
+        "Node 'Save the extracted fields as a new row in Google Sheets' (s4) needs a value for 'spreadsheetId'.",
+        "Node 'Save the extracted fields as a new row in Google Sheets' (s4) needs a value for 'sheetName'.",
+        "Node 'Send an email to the finance team' (s7) needs a value for 'to'.",
+        "Node 'Send an email to the finance team' (s7) needs a value for 'subject'.",
+        "Node 'Send an email to the finance team' (s7) needs a value for 'message'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-new-email-is-received-",
+        "fetch-the-full-content-of-the-received-email",
+        "extract-key-dates-and-amounts-from-the-email-con",
+        "save-the-extracted-fields-as-a-new-row-in-google",
+        "extracted-amounts-is-missing",
+        "send-an-email-to-the-finance-team",
+        "reply-to-the-sender-confirming-receipt"
+      ],
+      "node_count": 7
+    },
+    {
+      "id": "M06",
+      "title": "M06 — Nightly SAP Customer Sync",
+      "prompt": "Every night at 11 PM, read new customer records from SAP, compare them against the Google Sheets customer list using a Code node, create a new spreadsheet named \"Credit Review Queue\" for customers whose credit limit exceeds 50,000, and add those customers as rows in it. Update their review status in SAP through the OData service and email the finance controller a summary.",
+      "expected": [
+        "schedule.every",
+        "sap.system",
+        "code.run-code",
+        "google-sheets.create-spreadsheet",
+        "google-sheets.add-row",
+        "sap.system",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 1624.3,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "sap.system",
+        "sap.create-record",
+        "flow-control.if",
+        "google-sheets.get-data",
+        "google-sheets.create-spreadsheet",
+        "google-sheets.add-row",
+        "sap.system",
+        "gmail.send-message"
+      ],
+      "validation_errors": [
+        {
+          "code": "EMPTY_CONDITIONS",
+          "message": "Node 'credit-limit-50000' (flow-control.if): declares conditions but configures none — the branch would never evaluate.",
+          "node": "credit-limit-50000"
+        }
+      ],
+      "notes": [
+        "resolve: resolve: s5: Condition 'credit_limit > 50000' tests 's4' which declares no outputs; its branch rules were not configured.",
+        "resolve: resolve: Condition node s5 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'Code node' is a specific component used for the comparison logic.",
+        "assumption: The 'OData service' is the specific method used to update SAP.",
+        "assumption: The 'finance controller' is a specific recipient role for the email.",
+        "assumption: The workflow assumes a linear sequence where the spreadsheet creation and row addition happen before the SAP update and email.",
+        "config: assumption: The 'record' field in SAP nodes is treated as a JSON string placeholder when the operation is 'Get records' or 'Update record' and no specific payload is provided.",
+        "config: assumption: The 'Credit Review Queue' spreadsheet is created fresh in each run (s6), and rows are added to it (s7).",
+        "config: assumption: The condition in s5 uses 'is greater than' to check if the credit limit exceeds 50,000.",
+        "config: s5: 'conditions': dropped 1 rule(s) whose left-hand side was removed with an unresolvable reference.",
+        "config: s5: 'conditions': no evaluable rule remains — left as an empty rule set."
+      ],
+      "scores": {
+        "precision": 0.6667,
+        "recall": 0.8571,
+        "f1": 0.75,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "code.run-code"
+        ],
+        "extra": [
+          "flow-control.if",
+          "google-sheets.get-data",
+          "sap.create-record"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M06-m06-nightly-sap-customer-sync.muntq.json",
+      "unresolved": [
+        "s2: The specific SAP entity or table name for 'new customer records' is missing.",
+        "s3: The specific Google Sheets spreadsheet ID or name for the 'customer list' is missing.",
+        "s8: The specific OData service endpoint or URL for SAP updates is missing.",
+        "s9: The email address of the 'finance controller' is missing.",
+        "s8: The specific field name in SAP for 'review status' is missing.",
+        "Condition 'credit_limit > 50000' tests 's4' which declares no outputs; its branch rules were not configured.",
+        "SAP OData service path and entity set for reading customer records (s2)",
+        "SAP OData service path and entity set for updating review status (s8)",
+        "Google Sheets ID and sheet name for the existing customer list (s3)",
+        "SAP service path for the comparison step (s4)",
+        "Specific field path for the credit limit to use in the condition (s5)",
+        "Data mapping for the rows to be added to the new spreadsheet (s7)",
+        "Email address of the finance controller (s9)",
+        "Node 'Read new customer records from SAP' (s2) needs a value for 'odataService'.",
+        "Node 'Read new customer records from SAP' (s2) needs a value for 'entitySet'.",
+        "Node 'Read new customer records from SAP' (s2) needs a value for 'recordKey'.",
+        "Node 'Retrieve the existing customer list from Google Sheets' (s3) needs a value for 'spreadsheetId'.",
+        "Node 'Retrieve the existing customer list from Google Sheets' (s3) needs a value for 'sheetName'.",
+        "Node 'Compare new SAP records against the Google Sheets customer list' (s4) needs a value for 'servicePath'.",
+        "Node 'Update the review status of the qualifying customers in SAP' (s8) needs a value for 'odataService'.",
+        "Node 'Update the review status of the qualifying customers in SAP' (s8) needs a value for 'entitySet'.",
+        "Node 'Update the review status of the qualifying customers in SAP' (s8) needs a value for 'recordKey'.",
+        "Node 'Email the finance controller a summary of the sync' (s9) needs a value for 'to'.",
+        "SAP OData service path and entity set for s2 and s8",
+        "SAP record key for s2 and s8",
+        "Google Spreadsheet ID and Sheet Name for s3",
+        "SAP service path for s4",
+        "Specific field path for credit limit in s5",
+        "Row values for s7",
+        "Email address for the finance controller in s9"
+      ],
+      "keys": [
+        "start-the-workflow-every-night-at-11-pm",
+        "read-new-customer-records-from-sap",
+        "compare-new-sap-records-against-the-google-sheet",
+        "credit-limit-50000",
+        "retrieve-the-existing-customer-list-from-google-",
+        "create-a-new-spreadsheet-named-credit-review-que",
+        "add-the-qualifying-customers-as-rows-in-the-cred",
+        "update-the-review-status-of-the-qualifying-custo",
+        "email-the-finance-controller-a-summary-of-the-sy"
+      ],
+      "node_count": 9
+    },
+    {
+      "id": "M07",
+      "title": "M07 — Authenticated API Submission with CSRF",
+      "prompt": "Every 15 minutes, get a CSRF token from the partner portal, then use an HTTP request to submit the pending queue items to the protected endpoint. If the endpoint returns success, add a row to Google Sheets logging the submission; if it fails, email the integration team with the response code.",
+      "expected": [
+        "schedule.every",
+        "http.csrf-token",
+        "http.api-request",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 2164.7,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "http.csrf-token",
+        "http.api-request",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "validation_errors": [
+        {
+          "code": "EMPTY_CONDITIONS",
+          "message": "Node 'endpoint-response-status-equals-success' (flow-control.if): declares conditions but configures none — the branch would never evaluate.",
+          "node": "endpoint-response-status-equals-success"
+        }
+      ],
+      "notes": [
+        "resolve: resolve: s4: Condition 'endpoint response status equals success' tests 's3' which declares no outputs; its branch rules were not configured.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The CSRF token is required for the HTTP request to the protected endpoint",
+        "assumption: The 'success' response is determined by a standard HTTP status code (e.g., 2xx) or a specific JSON field indicating success",
+        "assumption: The 'response code' sent in the email refers to the HTTP status code or an error code from the endpoint",
+        "config: assumption: The CSRF token from s2 is passed to s3 via a header named 'X-CSRF-Token'.",
+        "config: assumption: The success condition in s4 checks for a status code of 200.",
+        "config: assumption: The Google Sheets row in s5 logs the schedule timestamp.",
+        "config: assumption: The email in s6 is a plain text message.",
+        "config: s4: malformed reference '{{node:<field-from-s3>}}' removed.",
+        "config: s4: 'conditions': dropped 1 rule(s) whose left-hand side was removed with an unresolvable reference.",
+        "config: s4: 'conditions': no evaluable rule remains — left as an empty rule set."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exact": true,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M07-m07-authenticated-api-submission-with-cs.muntq.json",
+      "unresolved": [
+        "s2: URL or method to obtain the CSRF token from the partner portal",
+        "s3: URL of the protected endpoint",
+        "s3: Definition or source of 'pending queue items'",
+        "s5: Google Sheets spreadsheet ID or name",
+        "s6: Email address of the integration team",
+        "Condition 'endpoint response status equals success' tests 's3' which declares no outputs; its branch rules were not configured.",
+        "URL for the partner portal's CSRF token endpoint (s2)",
+        "URL for the protected endpoint to submit queue items (s3)",
+        "Specific field from s3 response to check for success (s4)",
+        "Google Sheets spreadsheet ID (s5)",
+        "Google Sheets sheet name (s5)",
+        "Email recipient for the integration team (s6)",
+        "URL for the protected endpoint (s3)",
+        "Specific response field from s3 to check for success (s4)",
+        "Recipient email address for the integration team (s6)",
+        "Specific response code field from s3 to include in the failure email (s6)"
+      ],
+      "keys": [
+        "start-the-workflow-every-15-minutes",
+        "get-a-csrf-token-from-the-partner-portal",
+        "submit-the-pending-queue-items-to-the-protected-",
+        "endpoint-response-status-equals-success",
+        "add-a-row-to-google-sheets-logging-the-successfu",
+        "email-the-integration-team-with-the-response-cod"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "M08",
+      "title": "M08 — Survey Split, Tag, and Aggregate",
+      "prompt": "When a survey form is submitted, split the ratings array into individual items with a Transform step, use a MUNTQ AI operation to tag each comment, then aggregate the items into the average rating per question, trim the result down to just the question text and average, and save one row per question to Google Sheets.",
+      "expected": [
+        "form.on-submit",
+        "transform.split-out",
+        "muntq.ai-operation",
+        "transform.aggregate",
+        "transform.edit-fields",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 2608.5,
+      "status": "draft",
+      "actual": [
+        "form.on-submit",
+        "transform.split-out",
+        "transform.edit-fields",
+        "transform.aggregate",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Trim the result down to just the question text and average.' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's5' (Trim the result down to just the question text and average) could not be resolved to an available node — best available candidate 'transform.edit-fields' scored 0.14 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "resolve: resolve: step 's6' inherited its unresolved dependency from 's4'.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'Transform step' is a specific data manipulation action available in the automation platform.",
+        "assumption: The 'MUNTQ AI operation' is a specific AI tagging service available in the automation platform.",
+        "assumption: The aggregation and trimming steps are performed as part of the data processing pipeline before saving.",
+        "config: assumption: The field name for the ratings array is 'ratings'",
+        "config: assumption: The AI tagging result is stored in a field named 'tag'",
+        "config: assumption: The aggregated average is stored in a field named 'average_rating'",
+        "correction 1: resolve: resolve: Step 's5' (Trim the result down to just the question text and average) could not be resolved to an available node — best available candidate 'transform.edit-fields' scored 0.14 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "correction 1: resolve: resolve: step 's6' inherited its unresolved dependency from 's4'.",
+        "correction 1: assumption: s1: Title set to 'Survey Form' as a placeholder."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 0.8333,
+        "f1": 0.9091,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "muntq.ai-operation"
+        ],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M08-m08-survey-split-tag-and-aggregate.muntq.json",
+      "unresolved": [
+        "s6: Specific Google Sheets spreadsheet ID or name is missing",
+        "s6: Specific sheet name within the spreadsheet is missing",
+        "s6: Column mapping for question text and average rating is missing",
+        "Step 's5' (Trim the result down to just the question text and average) could not be resolved to an available node — best available candidate 'transform.edit-fields' scored 0.14 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "Form field definitions for s1",
+        "Specific AI operation configuration for s3",
+        "Aggregation function details for s4",
+        "Google Sheets credentials/IDs for s6",
+        "Missing step to trim fields before s6",
+        "s1: path, intro, fields, options, customCss, ipAllowlist, redirectUrl",
+        "s3: assignments (AI tagging logic)",
+        "s6: spreadsheetId, sheetName, values",
+        "Node 'Save one row per question to Google Sheets' (s6) needs a value for 'spreadsheetId'.",
+        "Node 'Save one row per question to Google Sheets' (s6) needs a value for 'sheetName'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-survey-form-is-submitt",
+        "split-the-ratings-array-into-individual-items",
+        "tag-each-comment-using-ai",
+        "aggregate-the-items-into-the-average-rating-per-",
+        "save-one-row-per-question-to-google-sheets"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "M09",
+      "title": "M09 — Quarterly Export Lifecycle",
+      "prompt": "At the end of each quarter, retrieve records from the completed-import tab in Google Sheets, convert the records into a CSV file, email the CSV file to the data owner, and then delete the entire temporary export spreadsheet file from Google Drive while keeping the source spreadsheet untouched.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "transform.convert-to-file",
+        "gmail.send-message",
+        "google-sheets.delete-spreadsheet"
+      ],
+      "elapsed_s": 1308.9,
+      "status": "draft",
+      "actual": [
+        "gmail.message-received",
+        "google-sheets.get-data",
+        "transform.convert-to-file",
+        "gmail.send-message",
+        "google-sheets.delete-spreadsheet"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "assumption: The 'temporary export spreadsheet file' is a distinct file in Google Drive separate from the source spreadsheet.",
+        "assumption: The conversion to CSV and emailing are standard automation steps that rely on generic file handling or email services if specific applications are not provided.",
+        "assumption: The 'temporary export spreadsheet file' is a distinct file in Google Drive separate from the source spreadsheet, as implied by the instruction to keep the source untouched.",
+        "assumption: The conversion to CSV and emailing are standard automation steps that do not require specific application names if not provided, but likely rely on a generic file handling or email service.",
+        "config: assumption: The 'completed-import' tab is the correct sheet name for the source data.",
+        "config: assumption: The temporary export spreadsheet is a separate file from the source spreadsheet.",
+        "config: assumption: The CSV conversion should include headers.",
+        "config: s3: omitted 'base64': not applicable to the selected mode.",
+        "config: s3: 'rowsFrom' wired to Sheet_Data (path selector 'rowsFrom' ← nearest producer's structured output 'Sheet_Data')."
+      ],
+      "scores": {
+        "precision": 0.8,
+        "recall": 0.8,
+        "f1": 0.8,
+        "exact": false,
+        "trigger_ok": false,
+        "missing": [
+          "schedule.every"
+        ],
+        "extra": [
+          "gmail.message-received"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M09-m09-quarterly-export-lifecycle.muntq.json",
+      "unresolved": [
+        "s2: The specific Google Sheets spreadsheet ID or URL containing the 'completed-import' tab is missing.",
+        "s4: The email address of the 'data owner' is missing.",
+        "s4: The specific email service to use for sending the email (e.g., Gmail, Outlook) is missing.",
+        "s5: The specific Google Drive file ID or path of the 'temporary export spreadsheet file' to be deleted is missing.",
+        "s5: The capability to delete a specific file from Google Drive is not explicitly listed in the available capabilities (only 'Delete a spreadsheet' for Google Sheets is available, which may not cover arbitrary Drive files).",
+        "Google Sheets spreadsheet ID for the source data (s2)",
+        "Email address of the data owner (s4)",
+        "Google Sheets spreadsheet ID for the temporary export file to be deleted (s5)",
+        "Node 'Retrieve records from the 'completed-import' tab in Google Sheets.' (s2) needs a value for 'spreadsheetId'.",
+        "Node 'Email the CSV file to the data owner.' (s4) needs a value for 'to'.",
+        "Node 'Delete the temporary export spreadsheet file from Google Drive.' (s5) needs a value for 'spreadsheetId'."
+      ],
+      "keys": [
+        "start-the-workflow-at-the-end-of-each-quarter",
+        "retrieve-records-from-the-completed-import-tab-i",
+        "convert-the-retrieved-records-into-a-csv-file",
+        "email-the-csv-file-to-the-data-owner",
+        "delete-the-temporary-export-spreadsheet-file-fro"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "M10",
+      "title": "M10 — New Weekly Metrics Tab",
+      "prompt": "Every Monday at 9 AM, create a new tab called \"Weekly Metrics\" inside the existing performance spreadsheet, calculate last week's totals with a Code node, and add the totals as a new row in that tab.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.create-sheet",
+        "code.run-code",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 862.4,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "code.run-code",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Create a new tab named 'Weekly Metrics' inside the existing performance spreadsheet.' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's2' (Create a new tab named 'Weekly Metrics' inside the existing performance spreadsheet.) could not be resolved to an available node — no available node performs the required operation(s) [trigger.schedule] — a branching node cannot serve a plain action step; a join node can",
+        "resolve: resolve: step 's3' inherited its unresolved dependency from 's1'.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'Code node' is a specific component type within the automation platform capable of executing custom logic.",
+        "assumption: The 'existing performance spreadsheet' is accessible and has permissions for the automation to modify.",
+        "config: assumption: The 'performance spreadsheet' exists and its ID needs to be provided by the user.",
+        "config: assumption: The Code node (s3) will output a single object containing the calculated totals.",
+        "config: assumption: The 'Weekly Metrics' tab already exists or will be created by a preceding step not listed in the plan (as the plan only lists 'add-row').",
+        "correction 1: resolve: resolve: Step 's2' (Create a new tab named 'Weekly Metrics' inside the existing performance spreadsheet.) could not be resolved to an available node — no available node performs the required operation(s) [trigger.schedule] — a branching node cannot serve a plain action step; a",
+        "correction 1: resolve: resolve: step 's3' inherited its unresolved dependency from 's1'.",
+        "correction 1: assumption: The 'Weekly Metrics' tab already exists or will be created by a step not included in this plan (the plan only asks to add a row to it).",
+        "correction 1: assumption: The Code node (s3) will output a single item with a 'total' field or similar structure that can be mapped to the sheet row."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 0.75,
+        "f1": 0.8571,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "google-sheets.create-sheet"
+        ],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M10-m10-new-weekly-metrics-tab.muntq.json",
+      "unresolved": [
+        "The specific identifier or URL of the 'existing performance spreadsheet' is missing for step s2.",
+        "The specific data source or logic required for the 'Code node' to calculate last week's totals is missing for step s3.",
+        "Step 's2' (Create a new tab named 'Weekly Metrics' inside the existing performance spreadsheet.) could not be resolved to an available node — no available node performs the required operation(s) [trigger.schedule] — a branching node cannot serve a plain action step; a join node cannot serve a plain ",
+        "spreadsheetId for the 'performance spreadsheet'",
+        "Specific data values to add to the 'Weekly Metrics' tab",
+        "Node 'Add the calculated totals as a new row in the 'Weekly Metrics' tab.' (s4) needs a value for 'spreadsheetId'."
+      ],
+      "keys": [
+        "start-the-workflow-every-monday-at-9-am",
+        "calculate-last-week-s-totals-using-custom-logic",
+        "add-the-calculated-totals-as-a-new-row-in-the-we"
+      ],
+      "node_count": 3
+    },
+    {
+      "id": "M11",
+      "title": "M11 — Price Floor Correction",
+      "prompt": "Every morning, retrieve product records from Google Sheets, filter to keep only products whose price is below the minimum advertised price, and update those rows to the corrected price using the existing row number. Email the category manager a list of the corrected products.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "flow-control.filter",
+        "google-sheets.update-row",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 1247.7,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "flow-control.filter",
+        "google-sheets.update-row",
+        "outlook.send-message"
+      ],
+      "validation_errors": [
+        {
+          "code": "EMPTY_CONDITIONS",
+          "message": "Node 'filter-the-retrieved-records-to-keep-only-produc' (flow-control.filter): declares conditions but configures none — the branch would never evaluate.",
+          "node": "filter-the-retrieved-records-to-keep-only-produc"
+        }
+      ],
+      "notes": [
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'corrected price' is available in a specific column within the Google Sheets record.",
+        "assumption: The email application is Outlook, as it is the standard default for enterprise automation unless specified otherwise.",
+        "config: assumption: The schedule is set to 9:00 AM daily based on the 'Every morning' description and catalog defaults.",
+        "config: assumption: The filter is set to keep 'Matching items' to retain the products below the minimum price.",
+        "config: assumption: The row number for updating is mapped from the Google Sheets get-data step.",
+        "correction 1: assumption: The schedule is set to run daily at 09:00 based on the 'Every morning' description.",
+        "correction 1: assumption: The filter step is configured to keep 'Matching items' to retain the products below the minimum advertised price.",
+        "correction 1: assumption: The row number for updates is mapped from the initial data retrieval step (s2)."
+      ],
+      "scores": {
+        "precision": 0.8,
+        "recall": 0.8,
+        "f1": 0.8,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "gmail.send-message"
+        ],
+        "extra": [
+          "outlook.send-message"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M11-m11-price-floor-correction.muntq.json",
+      "unresolved": [
+        "s2: The specific Google Sheets spreadsheet ID or URL is missing.",
+        "s3: The column name or index for the product price is missing.",
+        "s3: The column name or index for the minimum advertised price is missing.",
+        "s4: The column name or index for the corrected price is missing.",
+        "s5: The email address of the category manager is missing.",
+        "s1: The specific time for the morning schedule is missing.",
+        "Google Sheets spreadsheetId",
+        "Google Sheets sheetName",
+        "Field names for 'price' and 'minimum advertised price' for filtering",
+        "Source or calculation for the 'corrected price'",
+        "Category manager's email address",
+        "Email subject line",
+        "Email message body",
+        "Node 'Retrieve product records from Google Sheets.' (s2) needs a value for 'spreadsheetId'.",
+        "Node 'Retrieve product records from Google Sheets.' (s2) needs a value for 'sheetName'.",
+        "Node 'Update the filtered rows to the corrected price using the existing row number.' (s4) needs a value for 'spreadsheetId'.",
+        "Node 'Update the filtered rows to the corrected price using the existing row number.' (s4) needs a value for 'sheetName'.",
+        "Node 'Email the category manager a list of the corrected products.' (s5) needs a value for 'to'.",
+        "Node 'Email the category manager a list of the corrected products.' (s5) needs a value for 'subject'.",
+        "Node 'Email the category manager a list of the corrected products.' (s5) needs a value for 'message'.",
+        "Filter conditions for price comparison",
+        "Corrected price values for row updates",
+        "Category manager email address"
+      ],
+      "keys": [
+        "start-the-workflow-on-a-daily-schedule",
+        "retrieve-product-records-from-google-sheets",
+        "filter-the-retrieved-records-to-keep-only-produc",
+        "update-the-filtered-rows-to-the-corrected-price-",
+        "email-the-category-manager-a-list-of-the-correct"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "M12",
+      "title": "M12 — Live HTTPS Status Feed Parsed by AI",
+      "prompt": "Every 30 minutes, fetch the latest incident updates from the live status page over HTTPS using an HTTP request, then use MUNTQ to parse the raw response text into structured fields — service name, severity, and affected region. Save each parsed incident as a row in Google Sheets, and if the severity is critical, email the on-call team immediately.",
+      "expected": [
+        "schedule.every",
+        "http.api-request",
+        "muntq.ai-operation",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 1944.0,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "http.api-request",
+        "muntq.ai-operation",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "gmail.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s5: condition left = '{{node:s3/Intelligence.Result.severity}}' ('severity' is a key of the row-shaped output 'Intelligence.Result').",
+        "resolve: resolve: Condition node s5 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'email' application is used for sending the alert to the on-call team.",
+        "assumption: The 'http' application is used for the HTTPS request.",
+        "config: assumption: The HTTP request node (s2) outputs the response body at a path that can be referenced. Since s2's available_upstream_mappings were empty in the prompt, I assumed a standard path or that the builder will resolve the correct reference. In s3, I used {{node:s2/Response.Body}} as a p",
+        "config: assumption: The AI extraction node (s3) returns a JSON object in Intelligence.Result with keys matching the schema properties.",
+        "config: assumption: The Google Sheets node (s4) expects a kv array for values, where each pair is [header, value].",
+        "config: assumption: The Gmail node (s6) is only triggered if the condition in s5 is true (severity is critical).",
+        "config: s3: omitted 'question': not applicable to the selected mode."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exact": true,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M12-m12-live-https-status-feed-parsed-by-ai.muntq.json",
+      "unresolved": [
+        "s2: URL of the live status page is missing",
+        "s4: Google Sheets spreadsheet ID or name is missing",
+        "s6: Email address of the on-call team is missing",
+        "Node 'Parse the raw response text into structured fields: service name, severity, and affected region' (s3) needs 'sourceText', but none of the upstream outputs matches it (typed data-flow mismatch).",
+        "s2: url",
+        "s3: sourceText (exact path to HTTP response body)",
+        "s4: spreadsheetId",
+        "s4: sheetName",
+        "s6: to"
+      ],
+      "keys": [
+        "start-the-workflow-every-30-minutes",
+        "fetch-the-latest-incident-updates-from-the-live-",
+        "parse-the-raw-response-text-into-structured-fiel",
+        "save-each-parsed-incident-as-a-row-in-google-she",
+        "severity-equals-critical",
+        "email-the-on-call-team-immediately"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "M13",
+      "title": "M13 — MUNTQ-Drafted Support Responses",
+      "prompt": "Whenever a customer submits a support ticket through the form, extract the ticket text with MUNTQ, then use MUNTQ again to draft a suggested response and email the draft to the support agent for review. If the ticket is marked urgent, also add the row to the urgent-tickets sheet.",
+      "expected": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "muntq.ai-operation",
+        "gmail.send-message",
+        "flow-control.if",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 2485.1,
+      "status": "draft",
+      "actual": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "outlook.send-message",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Draft a suggested response using MUNTQ' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's3' (Draft a suggested response to the ticket using MUNTQ.) could not be resolved to an available node — best available candidate 'gmail.send-message' scored 0.17 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "resolve: resolve: step 's4' inherited its unresolved dependency from 's2'.",
+        "resolve: resolve: s5: Condition 'ticket urgency status equals urgent' tests 's2', but none of its outputs (Intelligence.Result, Intelligence.SchemaValid, Intelligence.FileName, Intelligence.Pages, Intelligence.Warnings, Intelligence.Model, Intelligence.RequestId) can be evaluated with 'is equal to';",
+        "resolve: resolve: Condition node s5 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'urgent' status is a field within the ticket data that can be evaluated after extraction.",
+        "assumption: The 'urgent-tickets sheet' is a spreadsheet or database table accessible via the automation platform.",
+        "assumption: The email action uses a standard email service (e.g., Outlook, Gmail) not explicitly named in the request.",
+        "config: assumption: The form submission data is accessible via {{node:s1/Form}}.",
+        "config: assumption: The MUNTQ extraction result is a JSON string or object accessible via {{node:s2/Intelligence.Result}}.",
+        "config: assumption: The urgency status is embedded in the extraction result and can be checked via string containment.",
+        "config: assumption: The support agent's email address is not available and must be provided by the user."
+      ],
+      "scores": {
+        "precision": 0.8,
+        "recall": 0.6667,
+        "f1": 0.7273,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "gmail.send-message",
+          "muntq.ai-operation"
+        ],
+        "extra": [
+          "outlook.send-message"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M13-m13-muntq-drafted-support-responses.muntq.json",
+      "unresolved": [
+        "The specific email address or identifier of the support agent is missing for step s4.",
+        "The specific ID or location of the 'urgent-tickets sheet' is missing for step s6.",
+        "The specific form identifier or webhook URL for the support ticket submission is missing for step s1.",
+        "Step 's3' (Draft a suggested response to the ticket using MUNTQ.) could not be resolved to an available node — best available candidate 'gmail.send-message' scored 0.17 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "Condition 'ticket urgency status equals urgent' tests 's2', but none of its outputs (Intelligence.Result, Intelligence.SchemaValid, Intelligence.FileName, Intelligence.Pages, Intelligence.Warnings, Intelligence.Model, Intelligence.RequestId) can be evaluated with 'is equal to'; its branch rules were",
+        "Node 'Extract the ticket text and urgency status using MUNTQ.' (s2) needs 'sourceText', but none of the upstream outputs matches it (typed data-flow mismatch).",
+        "s1: path",
+        "s1: intro",
+        "s1: options",
+        "s1: customCss",
+        "s1: ipAllowlist",
+        "s2: instruction",
+        "s2: question",
+        "s4: to",
+        "s4: cc",
+        "s4: bcc",
+        "s4: replyTo",
+        "s4: attachmentFields",
+        "s4: options",
+        "s6: spreadsheetId",
+        "Support agent email address for s4",
+        "Google Spreadsheet ID for s6",
+        "Form path for s1 (optional but good practice)",
+        "Specific redirect URL for s1 (optional)"
+      ],
+      "keys": [
+        "start-the-workflow-when-a-customer-submits-a-sup",
+        "extract-the-ticket-text-and-urgency-status-using",
+        "ticket-urgency-status-equals-urgent",
+        "email-the-drafted-response-to-the-support-agent-",
+        "add-the-ticket-row-to-the-urgent-tickets-sheet"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "M14",
+      "title": "M14 — MUNTQ Translation Digest",
+      "prompt": "At 8 AM every weekday, retrieve new product reviews from Google Sheets, use MUNTQ to extract each review's text and translate any review that is not written in English into English, save the translated review as a new row in the translations sheet, and email a daily digest of the translations to the marketing team.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "muntq.ai-operation",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 2808.2,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Translate any review that is not written in English into English' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's5' (Translate the non-English review to English using MUNTQ) could not be resolved to an available node — best available candidate 'gmail.send-message' scored 0.17 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "resolve: resolve: s4: condition left = '{{node:s3/Intelligence.Result.language}}' ('language' is a key of the row-shaped output 'Intelligence.Result').",
+        "resolve: resolve: Route 'true' of s4 pointed to an unknown/self target and was dropped.",
+        "resolve: resolve: Condition node s4 is missing the 'true' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'translations sheet' is a specific sheet within the same Google Sheets spreadsheet as the source reviews",
+        "assumption: The 'daily digest' includes all translations processed during that day's run",
+        "assumption: MUNTQ is capable of both extracting text and performing translation",
+        "assumption: The workflow processes all new reviews found in the source sheet at the scheduled time",
+        "config: assumption: The 'review_text' and 'language' fields in the MUNTQ output schema correspond to the extracted review content and its language.",
+        "config: assumption: The 'values' in the add-row step are mapped to the extracted review text, assuming the translation step is either handled elsewhere or the extracted text is the final content to be saved.",
+        "config: s3: omitted 'question': not applicable to the selected mode."
+      ],
+      "scores": {
+        "precision": 0.8333,
+        "recall": 1.0,
+        "f1": 0.9091,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": [
+          "flow-control.if"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M14-m14-muntq-translation-digest.muntq.json",
+      "unresolved": [
+        "Specific Google Sheets spreadsheet ID or name",
+        "Specific sheet name for new product reviews",
+        "Specific sheet name for translations",
+        "Email address or distribution list for the marketing team",
+        "Email application to use for sending the digest",
+        "Step 's5' (Translate the non-English review to English using MUNTQ) could not be resolved to an available node — best available candidate 'gmail.send-message' scored 0.17 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "Node 'Extract each review's text using MUNTQ' (s3) needs 'sourceText', but none of the upstream outputs matches it (typed data-flow mismatch).",
+        "Google Sheets ID for source reviews",
+        "Google Sheets name for source reviews",
+        "Google Sheets ID for translations",
+        "Google Sheets name for translations",
+        "Email address for marketing team",
+        "Node 'Retrieve new product reviews from Google Sheets' (s2) needs a value for 'spreadsheetId'.",
+        "Node 'Retrieve new product reviews from Google Sheets' (s2) needs a value for 'sheetName'.",
+        "Node 'Save the review (translated or original) as a new row in the translations sheet' (s6) needs a value for 'spreadsheetId'.",
+        "Node 'Save the review (translated or original) as a new row in the translations sheet' (s6) needs a value for 'sheetName'.",
+        "Node 'Email a daily digest of the translations to the marketing team' (s7) needs a value for 'to'.",
+        "Google Sheets spreadsheet ID for source reviews",
+        "Google Sheets sheet name for source reviews",
+        "Google Sheets spreadsheet ID for translations",
+        "Google Sheets sheet name for translations",
+        "Values to be added to the translations sheet",
+        "Recipient email address for the marketing team",
+        "Email body content for the daily digest"
+      ],
+      "keys": [
+        "start-the-workflow-at-8-am-every-weekday",
+        "retrieve-new-product-reviews-from-google-sheets",
+        "extract-each-review-s-text-using-muntq",
+        "language-not-equal-english",
+        "save-the-review-translated-or-original-as-a-new-",
+        "email-a-daily-digest-of-the-translations-to-the-"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "M15",
+      "title": "M15 — Gmail Attachment Batch Classification",
+      "prompt": "Every morning, use the Gmail node to search for unread emails from the last 24 hours that have attachments, run a MUNTQ AI operation to classify each attachment, and for attachments that are spreadsheets, use a Transform step to read the spreadsheet rows. Save each classification as a row in Google Sheets and send a summary email to the document control team.",
+      "expected": [
+        "schedule.every",
+        "gmail.get-email",
+        "muntq.ai-operation",
+        "transform.read-spreadsheet",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 702.5,
+      "status": "error",
+      "actual": [],
+      "validation_errors": [],
+      "notes": [
+        "TimeoutError: "
+      ],
+      "scores": null,
+      "workflow_file": null
+    },
+    {
+      "id": "M16",
+      "title": "M16 — Weekly Regional Revenue Report",
+      "prompt": "Every Friday at 5 PM, read this week's sales rows from Google Sheets, aggregate them into total revenue and order count per region with a Transform aggregate step, use MUNTQ to write a short narrative summary of the numbers, convert the summary table into a CSV file, and email it to the regional directors.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "transform.aggregate",
+        "muntq.ai-operation",
+        "transform.convert-to-file",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 1110.1,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "transform.convert-to-file",
+        "gmail.send-message"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Aggregate sales rows into total revenue and order count per region' is not represented in the workflow.",
+          "node": null
+        },
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Use MUNTQ to write a short narrative summary of the aggregated numbers' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's3' (Aggregate sales rows into total revenue and order count per region) could not be resolved to an available node — best available candidate 'transform.aggregate' scored 0.11 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "resolve: resolve: Step 's4' (Generate a short narrative summary of the aggregated numbers using MUNTQ) could not be resolved to an available node — best available candidate 'transform.read-spreadsheet' scored 0.15 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "resolve: resolve: step 's5' inherited its unresolved dependency from 's2'.",
+        "assumption: The 'Transform aggregate step' refers to a data transformation action within the automation platform.",
+        "assumption: The 'summary table' refers to the output of the aggregation step.",
+        "assumption: The email action sends the CSV file as an attachment.",
+        "assumption: Gmail is used for sending emails as it is a supported email application in the deployment.",
+        "config: assumption: The 'Transform aggregate' and 'MUNTQ' steps mentioned in the request are not part of the provided plan steps to configure, so their outputs are not available for mapping.",
+        "config: assumption: The CSV conversion step (s5) is assumed to process data that would have come from the missing intermediate steps.",
+        "config: s5: 'rowsFrom' wired to Sheet_Data (path selector 'rowsFrom' ← nearest producer's structured output 'Sheet_Data').",
+        "correction 1: resolve: resolve: Step 's3' (Aggregate sales rows into total revenue and order count per region) could not be resolved to an available node — best available candidate 'transform.aggregate' scored 0.11 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "correction 1: resolve: resolve: Step 's4' (Generate a short narrative summary of the aggregated numbers using MUNTQ) could not be resolved to an available node — best available candidate 'transform.read-spreadsheet' scored 0.15 < resolution_min_score 0.18. The requirement it carried is not covered."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 0.6667,
+        "f1": 0.8,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "muntq.ai-operation",
+          "transform.aggregate"
+        ],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M16-m16-weekly-regional-revenue-report.muntq.json",
+      "unresolved": [
+        "s2: Specific Google Sheets ID or URL is missing",
+        "s2: Definition of 'this week's sales rows' (date range logic) is missing",
+        "s3: Specific columns for 'total revenue' and 'order count' are missing",
+        "s6: Email addresses of the regional directors are missing",
+        "s6: Email application (e.g., Outlook, Gmail) is not explicitly confirmed, though Gmail is assumed based on available capabilities",
+        "Step 's3' (Aggregate sales rows into total revenue and order count per region) could not be resolved to an available node — best available candidate 'transform.aggregate' scored 0.11 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "Step 's4' (Generate a short narrative summary of the aggregated numbers using MUNTQ) could not be resolved to an available node — best available candidate 'transform.read-spreadsheet' scored 0.15 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "spreadsheetId for Google Sheets",
+        "sheetName for Google Sheets",
+        "base64 data for CSV conversion (source data missing)",
+        "recipient email addresses for regional directors",
+        "email subject line",
+        "Node 'Read this week's sales rows from Google Sheets' (s2) needs a value for 'spreadsheetId'.",
+        "Node 'Read this week's sales rows from Google Sheets' (s2) needs a value for 'sheetName'.",
+        "Node 'Email the CSV file to the regional directors' (s6) needs a value for 'to'.",
+        "Node 'Email the CSV file to the regional directors' (s6) needs a value for 'subject'.",
+        "Google Sheets spreadsheet ID",
+        "Google Sheets sheet name",
+        "Email recipients (regional directors)",
+        "Email subject line",
+        "Email body content",
+        "Source data for CSV conversion (summary table from aggregate/MUNTQ steps)"
+      ],
+      "keys": [
+        "start-the-workflow-every-friday-at-5-pm",
+        "read-this-week-s-sales-rows-from-google-sheets",
+        "convert-the-summary-table-into-a-csv-file",
+        "email-the-csv-file-to-the-regional-directors"
+      ],
+      "node_count": 4
+    },
+    {
+      "id": "M17",
+      "title": "M17 — Webhook Retry with Wait",
+      "prompt": "Whenever a webhook receives a shipment notification, validate the payload with a Code node and post it to the carrier API with an HTTP request. If the API call fails, use a Wait node to pause for 10 minutes and retry once; if it fails again, email the logistics team. On success, update the shipment row in Google Sheets.",
+      "expected": [
+        "webhook.on-request",
+        "code.run-code",
+        "http.api-request",
+        "flow-control.if",
+        "flow-control.wait",
+        "google-sheets.update-row",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 1867.7,
+      "status": "draft",
+      "actual": [
+        "webhook.on-request",
+        "code.run-code",
+        "http.api-request",
+        "flow-control.if",
+        "flow-control.wait",
+        "http.api-request",
+        "flow-control.if",
+        "gmail.send-message",
+        "google-sheets.update-row"
+      ],
+      "validation_errors": [
+        {
+          "code": "EMPTY_CONDITIONS",
+          "message": "Node 'status-equals-failure-2' (flow-control.if): declares conditions but configures none — the branch would never evaluate.",
+          "node": "status-equals-failure-2"
+        }
+      ],
+      "notes": [
+        "resolve: resolve: s4: Condition 'status equals failure' tests 's3' which declares no outputs; its branch rules were not configured.",
+        "resolve: resolve: s7: Condition 'status equals failure' tests 's6' which declares no outputs; its branch rules were not configured.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The retry logic implies that if the first HTTP request fails, it waits 10 minutes and tries again exactly once.",
+        "assumption: If the retry succeeds, the flow proceeds to update Google Sheets.",
+        "assumption: The 'logistics team' is a specific recipient group or email address that needs to be defined.",
+        "assumption: The 'Code node' refers to a specific node type in the automation platform (e.g., n8n, Node-RED) for executing custom logic.",
+        "assumption: The 'Wait node' refers to a specific node type for pausing execution.",
+        "assumption: If the retry succeeds, the flow proceeds to update Google Sheets (implied by 'On success' applying to the overall API interaction outcome).",
+        "config: assumption: The HTTP node outputs a 'StatusCode' field that can be referenced in the IF condition.",
+        "config: assumption: The webhook body contains 'shipmentId' and 'destination' fields for validation.",
+        "config: assumption: The retry logic (s6) uses the same URL and auth as the initial attempt (s3)."
+      ],
+      "scores": {
+        "precision": 0.7778,
+        "recall": 1.0,
+        "f1": 0.875,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": [
+          "flow-control.if",
+          "http.api-request"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M17-m17-webhook-retry-with-wait.muntq.json",
+      "unresolved": [
+        "s3: Carrier API endpoint URL is missing",
+        "s3: Authentication details for carrier API are missing",
+        "s6: Carrier API endpoint URL is missing",
+        "s6: Authentication details for carrier API are missing",
+        "s8: Google Sheets spreadsheet ID is missing",
+        "s8: Google Sheets sheet name/tab is missing",
+        "s8: Specific fields to update in Google Sheets are missing",
+        "s9: Logistics team email address is missing",
+        "s2: Validation rules for the Code node are missing",
+        "Condition 'status equals failure' tests 's6' which declares no outputs; its branch rules were not configured.",
+        "Carrier API URL",
+        "Carrier API Authentication (Type, Keys, User/Pass, etc.)",
+        "Logistics Team Email Address",
+        "Google Sheets ID and Sheet Name",
+        "Google Sheets Credentials/Service Account",
+        "Details for step s7 (truncated)",
+        "Node 'Update the shipment row in Google Sheets' (s8) needs a value for 'spreadsheetId'.",
+        "Node 'Update the shipment row in Google Sheets' (s8) needs a value for 'sheetName'.",
+        "Node 'Email the logistics team about the failure' (s9) needs a value for 'to'.",
+        "Node 'Email the logistics team about the failure' (s9) needs a value for 'subject'.",
+        "Carrier API Authentication Method and Credentials",
+        "Google Sheets Spreadsheet ID and Sheet Name"
+      ],
+      "keys": [
+        "receive-the-shipment-notification-webhook",
+        "validate-the-payload-structure-and-content",
+        "post-the-validated-payload-to-the-carrier-api",
+        "status-equals-failure",
+        "pause-for-10-minutes-before-retrying",
+        "retry-the-post-to-the-carrier-api",
+        "status-equals-failure-2",
+        "email-the-logistics-team-about-the-failure",
+        "update-the-shipment-row-in-google-sheets"
+      ],
+      "node_count": 9
+    },
+    {
+      "id": "M18",
+      "title": "M18 — Lead Score Router with Merge",
+      "prompt": "When a lead form is submitted, use MUNTQ to score the lead from 0 to 100. Use a Router with three routes: score above 80 sends an email to sales and adds the lead to the hot-leads sheet, 50 to 80 adds the lead to the nurture sheet and sends a welcome email, below 50 only adds the lead to the cold-leads sheet. Merge the routes with a Join and finish with a Code node that logs the run summary.",
+      "expected": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "flow-control.router",
+        "google-sheets.add-row",
+        "google-sheets.add-row",
+        "google-sheets.add-row",
+        "gmail.send-message",
+        "gmail.send-message",
+        "flow-control.join",
+        "code.run-code"
+      ],
+      "elapsed_s": 2346.5,
+      "status": "draft",
+      "actual": [
+        "form.on-submit",
+        "gmail.send-message",
+        "flow-control.if",
+        "gmail.send-message",
+        "flow-control.join",
+        "flow-control.join",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "gmail.send-message",
+        "flow-control.join",
+        "google-sheets.add-row",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Route the lead based on the score: >80, 50-80, or <50' is not represented in the workflow.",
+          "node": null
+        },
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Log the run summary using a Code node' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "plan: Requirement 'route_lead' was not referenced; attached to step s13.",
+        "resolve: resolve: Step 's13' (Log the run summary) could not be resolved to an available node — best available candidate 'google-sheets.add-row' scored 0.00 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "resolve: resolve: s5: Step 's5' (Add the lead to the hot-leads sheet) depends on a branch condition ('s3') without naming which branch it belongs to; it was placed on the main path instead of a branch — confirm the branch it should run on.",
+        "resolve: resolve: s9: Step 's9' (Add the lead to the nurture sheet) depends on a branch condition ('s7') without naming which branch it belongs to; it was placed on the main path instead of a branch — confirm the branch it should run on.",
+        "resolve: resolve: step 's5' inherited its unresolved dependency from 's2'.",
+        "resolve: resolve: step 's9' inherited its unresolved dependency from 's2'.",
+        "resolve: resolve: s3: Condition 'lead score > 80' tests 's2', but none of its outputs (Message.Id, Message.ThreadId, Message.To, Message.Attachments) can be evaluated with 'is greater than'; its branch rules were not configured.",
+        "resolve: resolve: s7: Condition 'lead score >= 50' tests 's2', but none of its outputs (Message.Id, Message.ThreadId, Message.To, Message.Attachments) can be evaluated with '>='; its branch rules were not configured.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The score ranges are inclusive of the boundaries as stated (above 80, 50 to 80, below 50)",
+        "assumption: Gmail is used for sending emails as it is a standard email capability in the deployment",
+        "assumption: Google Sheets is used for sheet operations as it is the standard spreadsheet capability in the deployment"
+      ],
+      "scores": {
+        "precision": 0.5833,
+        "recall": 0.7,
+        "f1": 0.6364,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "code.run-code",
+          "flow-control.router",
+          "muntq.ai-operation"
+        ],
+        "extra": [
+          "flow-control.if",
+          "flow-control.if",
+          "flow-control.join",
+          "flow-control.join",
+          "gmail.send-message"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M18-m18-lead-score-router-with-merge.muntq.json",
+      "unresolved": [
+        "Email address or distribution list for sales (step s4)",
+        "Identifier or URL for the hot-leads sheet (step s5)",
+        "Identifier or URL for the nurture sheet (step s9)",
+        "Identifier or URL for the cold-leads sheet (step s11)",
+        "Email template or content for the welcome email (step s8)",
+        "Logging destination or method for the run summary (step s13)",
+        "Step 's13' (Log the run summary) could not be resolved to an available node — best available candidate 'google-sheets.add-row' scored 0.00 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "Step 's5' (Add the lead to the hot-leads sheet) depends on a branch condition ('s3') without naming which branch it belongs to; it was placed on the main path instead of a branch — confirm the branch it should run on.",
+        "Step 's9' (Add the lead to the nurture sheet) depends on a branch condition ('s7') without naming which branch it belongs to; it was placed on the main path instead of a branch — confirm the branch it should run on.",
+        "Condition 'lead score > 80' tests 's2', but none of its outputs (Message.Id, Message.ThreadId, Message.To, Message.Attachments) can be evaluated with 'is greater than'; its branch rules were not configured.",
+        "Condition 'lead score >= 50' tests 's2', but none of its outputs (Message.Id, Message.ThreadId, Message.To, Message.Attachments) can be evaluated with '>='; its branch rules were not configured.",
+        "Email address for MUNTQ scoring service (s2)",
+        "Email address for Sales team (s4)",
+        "Email address for Welcome email recipient (s8)",
+        "Spreadsheet ID for Hot Leads sheet (s5)",
+        "Spreadsheet ID for Nurture Leads sheet (s9)",
+        "Spreadsheet ID for Cold Leads sheet (missing step in plan)",
+        "Path to the lead score value in the MUNTQ response (s2)",
+        "Form fields definition (s1)",
+        "Redirect URL for form submission (s1)",
+        "Node 'Add the lead to the cold-leads sheet' (s11) needs a value for 'spreadsheetId'.",
+        "Node 'Add the lead to the cold-leads sheet' (s11) needs a value for 'sheetName'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-lead-form-is-submitted",
+        "score-the-lead-from-0-to-100-using-muntq",
+        "lead-score-80",
+        "send-an-email-to-sales",
+        "merge-the-high-score-branch-actions",
+        "merge-all-routing-branches-into-a-single-path",
+        "add-the-lead-to-the-hot-leads-sheet",
+        "lead-score-50",
+        "send-a-welcome-email",
+        "merge-the-mid-score-branch-actions",
+        "add-the-lead-to-the-cold-leads-sheet",
+        "add-the-lead-to-the-nurture-sheet"
+      ],
+      "node_count": 12
+    },
+    {
+      "id": "M19",
+      "title": "M19 — Sunday CRM Field Cleanup",
+      "prompt": "Every Sunday at midnight, retrieve customer records from Google Sheets, use a Transform step to mask the email addresses and trim the name fields, update the cleaned values back into the same rows using the row number, and email the data steward a count of the cleaned records.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "transform.edit-fields",
+        "google-sheets.update-row",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 2670.6,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "transform.edit-fields",
+        "google-sheets.update-row",
+        "gmail.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'Transform step' is mapped to the 'Edit Fields' capability in Data Transformation.",
+        "assumption: Gmail is assumed as the email application since the specific app was not provided.",
+        "assumption: The 'Transform step' is a specific action type available in the automation builder for data manipulation.",
+        "assumption: The email application is not specified, so it is left generic or assumed to be a standard email action.",
+        "config: assumption: The 'limit' for retrieving rows is set to the default 100.",
+        "config: assumption: The Transform step keeps all input fields, only modifying the specific ones."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exact": true,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M19-m19-sunday-crm-field-cleanup.muntq.json",
+      "unresolved": [
+        "The specific Google Sheets spreadsheet ID or name is missing for step s2.",
+        "The email address of the data steward is missing for step s5.",
+        "The specific email application to use for sending the email is not specified; Gmail was assumed for step s5.",
+        "Google Sheets spreadsheet ID",
+        "Google Sheets sheet name",
+        "Field names for email and name in the spreadsheet",
+        "Email address of the data steward",
+        "Node 'Retrieve customer records from the Google Sheets spreadsheet' (s2) needs a value for 'spreadsheetId'.",
+        "Node 'Retrieve customer records from the Google Sheets spreadsheet' (s2) needs a value for 'sheetName'.",
+        "Node 'Update the cleaned values back into the corresponding rows in Google Sheets' (s4) needs a value for 'spreadsheetId'.",
+        "Node 'Update the cleaned values back into the corresponding rows in Google Sheets' (s4) needs a value for 'sheetName'.",
+        "Node 'Email the data steward a count of the cleaned records' (s5) needs a value for 'to'."
+      ],
+      "keys": [
+        "start-the-workflow-on-the-scheduled-time",
+        "retrieve-customer-records-from-the-google-sheets",
+        "mask-email-addresses-and-trim-name-fields-in-the",
+        "update-the-cleaned-values-back-into-the-correspo",
+        "email-the-data-steward-a-count-of-the-cleaned-re"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "M20",
+      "title": "M20 — Support SLA Composite",
+      "prompt": "Whenever a customer submits a support case through the form, extract the case ID, severity, and description with MUNTQ. If severity is critical, send it for approval as an emergency fix, wait for the approval, then notify the on-call engineer by email; otherwise skip the approval. Join both paths, run a Code node to compute the SLA countdown, add the case with its countdown to Google Sheets, and finish the workflow.",
+      "expected": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "flow-control.approval",
+        "flow-control.wait",
+        "flow-control.join",
+        "code.run-code",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 676.6,
+      "status": "error",
+      "actual": [],
+      "validation_errors": [],
+      "notes": [
+        "TimeoutError: "
+      ],
+      "scores": null,
+      "workflow_file": null
+    },
+    {
+      "id": "N30",
+      "title": "N30 — SAP record lookup by key",
+      "prompt": "When a support agent submits a customer ID through the form, read that one customer record from SAP by its key, and if the credit limit is above 50,000 add the customer to the credit-review sheet in Google Sheets and email the finance controller; otherwise just record that the customer was checked.",
+      "expected": [
+        "form.on-submit",
+        "sap.get-record",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 2838.3,
+      "status": "draft",
+      "actual": [
+        "form.on-submit",
+        "sap.get-record",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Record that the customer was checked.' is not represented in the workflow.",
+          "node": null
+        },
+        {
+          "code": "EMPTY_CONDITIONS",
+          "message": "Node 'credit-limit-50000' (flow-control.if): declares conditions but configures none — the branch would never evaluate.",
+          "node": "credit-limit-50000"
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's6' (Record that the customer was checked) could not be resolved to an available node — best available candidate 'flow-control.filter' scored 0.07 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "resolve: resolve: s3: Condition 'credit_limit > 50000' tests 's2' which declares no outputs; its branch rules were not configured.",
+        "resolve: resolve: Route 'false' of s3 pointed to an unknown/self target and was dropped.",
+        "resolve: resolve: Condition node s3 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'form' is a generic form application since no specific platform was named.",
+        "assumption: The 'email' action implies a standard email service (Gmail) since no specific email client was named.",
+        "assumption: The 'log' action for recording the check implies a generic logging mechanism since no specific application was named for the 'otherwise' branch.",
+        "assumption: The customer ID from the form is used directly as the key for the SAP lookup.",
+        "assumption: The 'form' is a generic form application since no specific platform (e.g., JotForm, Microsoft Forms) was named.",
+        "assumption: The 'email' action implies a standard email service (e.g., Outlook, Gmail) since no specific email client was named.",
+        "assumption: The 'log' action for recording the check implies a generic logging mechanism or database entry since no specific application was named for the 'otherwise' branch."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exact": true,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\N30-n30-sap-record-lookup-by-key.muntq.json",
+      "unresolved": [
+        "The specific form application name (e.g., JotForm, Microsoft Forms) is not specified, assuming generic 'Form' capability.",
+        "The specific email application name (e.g., Outlook, Gmail) is not specified, assuming 'Gmail' as a default email service.",
+        "The specific Google Sheets spreadsheet ID or name for the 'credit-review sheet' is missing.",
+        "The email address of the 'finance controller' is missing.",
+        "The specific application or location where the 'customer was checked' record should be stored is missing; no specific logging capability was named in the requirements, so a generic log action is assumed.",
+        "Step 's6' (Record that the customer was checked) could not be resolved to an available node — best available candidate 'flow-control.filter' scored 0.07 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "Condition 'credit_limit > 50000' tests 's2' which declares no outputs; its branch rules were not configured.",
+        "SAP service path for customer records",
+        "SAP field name for credit limit",
+        "Google Sheets spreadsheet ID",
+        "Google Sheets sheet name",
+        "Finance controller email address",
+        "Node 'Add the customer to the credit-review sheet in Google Sheets' (s4) needs a value for 'spreadsheetId'.",
+        "Node 'Add the customer to the credit-review sheet in Google Sheets' (s4) needs a value for 'sheetName'.",
+        "Node 'Send an email to the finance controller' (s5) needs a value for 'to'.",
+        "SAP service path for retrieving customer records",
+        "Finance controller's email address",
+        "Specific field name for 'credit limit' in the SAP record"
+      ],
+      "keys": [
+        "start-the-workflow-when-a-form-is-submitted-with",
+        "retrieve-the-specific-customer-record-from-sap-u",
+        "credit-limit-50000",
+        "add-the-customer-to-the-credit-review-sheet-in-g",
+        "send-an-email-to-the-finance-controller"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "N31",
+      "title": "N31 — Gmail message search mid-flow",
+      "prompt": "When a new order arrives through the webhook, use the Gmail node to search for the latest unread email from that customer with the subject \"Order confirmation\", save the message ID, sender and subject as a row in Google Sheets, and if no matching email is found, notify the operations team.",
+      "expected": [
+        "webhook.on-request",
+        "gmail.get-email",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 771.4,
+      "status": "draft",
+      "actual": [
+        "webhook.on-request",
+        "gmail.send-message",
+        "flow-control.if",
+        "gmail.send-message",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s3: Condition 'the list of matching emails is_empty' tests 's2', but none of its outputs (Message.Id, Message.ThreadId, Message.To, Message.Attachments) can be evaluated with 'is_empty'; its branch rules were not configured.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The webhook payload contains a customer identifier that can be used to filter the Gmail search",
+        "assumption: The Gmail search will return a list of results, and 'no matching email' implies an empty list",
+        "assumption: The 'operations team' notification is a distinct action from the email search and sheet saving",
+        "config: assumption: The 'gmail.send-message' node is used for searching as per the plan, though its primary function is sending. The 'to' field is treated as the search target or recipient.",
+        "config: assumption: The 'Message.To' output from the Gmail node is used as the 'Sender' in the Google Sheets row, as no explicit 'From' or 'Sender' output is available in the catalog outputs.",
+        "config: assumption: The condition in s3 checks for a non-empty Message.Id to determine if an email was found."
+      ],
+      "scores": {
+        "precision": 0.8,
+        "recall": 0.8,
+        "f1": 0.8,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "gmail.get-email"
+        ],
+        "extra": [
+          "gmail.send-message"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\N31-n31-gmail-message-search-mid-flow.muntq.json",
+      "unresolved": [
+        "s5: The specific Google Sheets spreadsheet ID or name where the row should be saved",
+        "s4: The method or destination for notifying the operations team (e.g., email address, Slack channel, SMS)",
+        "s2: The field in the webhook payload that identifies the customer to use for the Gmail search",
+        "Condition 'the list of matching emails is_empty' has no comparison value; supply it before the workflow can branch.",
+        "Condition 'the list of matching emails is_empty' tests 's2', but none of its outputs (Message.Id, Message.ThreadId, Message.To, Message.Attachments) can be evaluated with 'is_empty'; its branch rules were not configured.",
+        "s2.to: Recipient email address for the Gmail search/send node.",
+        "s4.to: Operations team email address for the notification.",
+        "s5.spreadsheetId: Google Sheets spreadsheet ID.",
+        "s5.sheetName: Google Sheets sheet name."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-new-order-webhook-is-r",
+        "search-gmail-for-the-latest-unread-email-from-th",
+        "the-list-of-matching-emails-is-empty",
+        "notify-the-operations-team",
+        "save-the-message-id-sender-and-subject-as-a-row-"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "X21",
+      "title": "X21 — File · Extract",
+      "prompt": "When a supplier emails a PDF purchase order, use Muntq AI to extract the PO number, supplier name, line items and total from the attachment. Add orders with a total above 5,000 as rows in Google Sheets, and route anything below that to a reviewer as a new Outlook email instead.",
+      "expected": [
+        "outlook.message-received",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "outlook.send-message"
+      ],
+      "elapsed_s": 1026.8,
+      "status": "draft",
+      "actual": [
+        "outlook.message-received",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "outlook.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s3: condition left = '{{node:s2/Intelligence.Result.total}}' (matched 'total' in the sample of 'Intelligence.Result' (concept 1.00)).",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The trigger is an incoming email in Outlook containing a PDF attachment.",
+        "assumption: The 'total' field extracted by Muntq AI is a numeric value that can be compared to 5000.",
+        "assumption: The condition 'above 5,000' means strictly greater than 5000, and 'below that' means less than or equal to 5000.",
+        "config: assumption: The Muntq AI node can access the attachment from the Outlook message using the Message.Id",
+        "config: assumption: The 'Intelligence.Result' output from Muntq AI is a JSON object that can be referenced in subsequent steps",
+        "config: assumption: The condition in s3 will correctly evaluate the 'total' field within the result object",
+        "config: s2: omitted 'question': not applicable to the selected mode.",
+        "config: s2: omitted 'sourceText': not applicable to the selected mode."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exact": true,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\X21-x21-file-extract.muntq.json",
+      "unresolved": [
+        "The specific Google Sheets spreadsheet ID or name where rows should be added is missing for step s4.",
+        "The email address or identifier of the reviewer to receive the Outlook email is missing for step s5.",
+        "Google Sheets spreadsheet ID",
+        "Google Sheets sheet name",
+        "Google Sheets column mapping for values",
+        "Reviewer email address for Outlook notification",
+        "Node 'Add the order details as a row in Google Sheets.' (s4) needs a value for 'spreadsheetId'.",
+        "Node 'Add the order details as a row in Google Sheets.' (s4) needs a value for 'sheetName'.",
+        "Node 'Send an email to a reviewer with the order details via Outlook.' (s5) needs a value for 'to'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-supplier-emails-a-pdf-",
+        "extract-po-number-supplier-name-line-items-and-t",
+        "total-5000",
+        "add-the-order-details-as-a-row-in-google-sheets",
+        "send-an-email-to-a-reviewer-with-the-order-detai"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "X22",
+      "title": "X22 — File · Classify",
+      "prompt": "When a PDF attachment arrives in the Outlook inbox, have Muntq AI work out whether it is an invoice, a purchase order or a receipt. Send invoices to the accounts-payable sheet and purchase orders to the procurement sheet, and if the confidence is low, email the label to the account manager for a second look.",
+      "expected": [
+        "outlook.message-received",
+        "muntq.ai-operation",
+        "flow-control.router",
+        "google-sheets.add-row",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "outlook.send-message"
+      ],
+      "elapsed_s": 1681.7,
+      "status": "draft",
+      "actual": [
+        "outlook.message-received",
+        "muntq.ai-operation",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "gmail.send-message",
+        "flow-control.if",
+        "outlook.reply-email",
+        "flow-control.if",
+        "gmail.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "Capability described by 'Extract structured fields' (doc-ai.extract-fields) is only available on a node that is doc-ai.extract-fields is not selectable (retired, not implemented under policy 'available_only'); it was not selected.",
+        "resolve: resolve: s4: condition left = '{{node:s3/Intelligence.Result.document_type}}' ('document_type' is a key of the row-shaped output 'Intelligence.Result').",
+        "resolve: resolve: s6: condition left = '{{node:s3/Intelligence.Result.document_type}}' ('document_type' is a key of the row-shaped output 'Intelligence.Result').",
+        "resolve: resolve: s8: condition left = '{{node:s3/Intelligence.Result.confidence}}' (matched 'confidence' in the Classify result (UNKNOWN)).",
+        "resolve: resolve: Condition node s8 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'accounts-payable sheet' and 'procurement sheet' are Google Sheets or similar spreadsheet applications",
+        "assumption: The classification result includes a confidence score",
+        "assumption: The workflow handles only PDF attachments, not other file types",
+        "assumption: The 'label' sent to the account manager is the AI's classification result (invoice, purchase order, or receipt)",
+        "config: assumption: The 'confidence' threshold for 'low' is assumed to be 0.8.",
+        "config: assumption: The 'document_type' values are assumed to be 'invoice', 'purchase_order', and 'receipt' based on the request."
+      ],
+      "scores": {
+        "precision": 0.3333,
+        "recall": 0.4286,
+        "f1": 0.375,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "flow-control.router",
+          "google-sheets.add-row",
+          "google-sheets.add-row",
+          "outlook.send-message"
+        ],
+        "extra": [
+          "flow-control.if",
+          "flow-control.if",
+          "gmail.send-message",
+          "gmail.send-message",
+          "muntq.ai-operation",
+          "outlook.reply-email"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\X22-x22-file-classify.muntq.json",
+      "unresolved": [
+        "The specific ID or name of the accounts-payable sheet",
+        "The specific ID or name of the procurement sheet",
+        "The email address of the account manager",
+        "The specific confidence threshold value that defines 'low confidence'",
+        "The specific format or fields to be sent to the spreadsheets",
+        "The exact confidence threshold value for low confidence",
+        "Email addresses for 'accounts-payable', 'procurement', and 'account manager' are missing and cannot be invented.",
+        "The 'sourceText' input for Muntq AI operations (s2, s3) requires a file path or content, but the Outlook trigger only provides Message.Id. It is assumed the platform resolves the attachment from the Message.Id or that a file extraction step is implicit/missing from the plan's explicit steps.",
+        "Node 'Send the invoice data to the accounts-payable sheet' (s5) needs a value for 'to'.",
+        "Node 'Email the document label to the account manager for review' (s9) needs a value for 'to'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-new-email-with-a-pdf-a",
+        "extract-the-pdf-attachment-from-the-incoming-ema",
+        "classify-the-pdf-as-an-invoice-purchase-order-or",
+        "document-type-equals-invoice",
+        "send-the-invoice-data-to-the-accounts-payable-sh",
+        "document-type-equals-purchase-order",
+        "send-the-purchase-order-data-to-the-procurement-",
+        "confidence-less-than-threshold",
+        "email-the-document-label-to-the-account-manager-"
+      ],
+      "node_count": 9
+    },
+    {
+      "id": "X23",
+      "title": "X23 — File · Summarize",
+      "prompt": "When a contract PDF is submitted through the form, ask Muntq AI for a short summary of the contract, pause until a manager opens the approval link, and once approved send the summary to the legal team with Outlook — reject it and nothing is sent.",
+      "expected": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "flow-control.approval",
+        "outlook.send-message"
+      ],
+      "elapsed_s": 2151.6,
+      "status": "draft",
+      "actual": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "flow-control.approval",
+        "flow-control.if",
+        "outlook.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s4: condition left = '{{node:s3/Approval.Decision}}' (matched 'approval_status' (TEXT, concept 0.80)).",
+        "resolve: resolve: Condition node s4 is missing the 'false' route; it must be connected.",
+        "assumption: The 'approval link' implies a human-in-the-loop approval step that pauses the workflow",
+        "assumption: If the manager rejects the contract, the workflow ends without sending any email",
+        "assumption: If the manager rejects the contract, the workflow ends without sending any email (implied by 'reject it and nothing is sent')",
+        "config: assumption: The form submission (s1/Form) contains the file data required by Muntq AI.",
+        "config: assumption: The approval decision value is 'approved' when the manager approves.",
+        "config: s2: omitted 'question': not applicable to the selected mode.",
+        "config: s2: omitted 'schema': not applicable to the selected mode.",
+        "config: s2: omitted 'sourceText': not applicable to the selected mode.",
+        "config: s2: 'schema' filled from the catalog's own default for Extract.",
+        "config: s3: 'approvalFields' wired to Intelligence.Result (path selector 'approvalFields' ← nearest producer's structured output 'Intelligence.Result'). Replaced proposal 'Summary: {{node:s2/Intelligence.Result}}'."
+      ],
+      "scores": {
+        "precision": 0.8,
+        "recall": 1.0,
+        "f1": 0.8889,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": [
+          "flow-control.if"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\X23-x23-file-summarize.muntq.json",
+      "unresolved": [
+        "s5: The specific email address or distribution list for the legal team is missing",
+        "s1: The specific form identifier or URL is missing",
+        "s3: The specific approval link mechanism or service is missing",
+        "Manager's email address for approval notification (s3)",
+        "Legal team's email address for the summary (s5)",
+        "Node 'Pause the workflow until a manager approves the contract summary' (s3) needs a value for 'notifyEmail'.",
+        "Node 'Send the contract summary to the legal team using Outlook' (s5) needs a value for 'to'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-contract-pdf-is-submit",
+        "ask-muntq-ai-for-a-short-summary-of-the-submitte",
+        "pause-the-workflow-until-a-manager-approves-the-",
+        "approval-status-equals-approved",
+        "send-the-contract-summary-to-the-legal-team-usin"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "X24",
+      "title": "X24 — Text · Extract",
+      "prompt": "When a Gmail message arrives, take the body of the email and use Muntq AI to extract the order details — customer name, delivery date and the line items as a list. Split the line items out so each item becomes its own row in Google Sheets, carrying the customer name along with it.",
+      "expected": [
+        "gmail.message-received",
+        "muntq.ai-operation",
+        "transform.split-out",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 2616.3,
+      "status": "draft",
+      "actual": [
+        "gmail.message-received",
+        "muntq.ai-operation",
+        "google-sheets.delete-sheet",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: Muntq AI is configured to return structured data containing customer name, delivery date, and a list of line items.",
+        "assumption: The line items are returned as a list that can be iterated over to create individual rows.",
+        "config: assumption: The Gmail trigger is assumed to be the standard 'message-received' trigger.",
+        "config: assumption: The Muntq AI operation is assumed to be 'Extract (with AI)' with 'Text' input.",
+        "config: assumption: The schema for Muntq AI is assumed to be a JSON object with customer_name, delivery_date, and line_items.",
+        "config: s2: omitted 'question': not applicable to the selected mode."
+      ],
+      "scores": {
+        "precision": 0.75,
+        "recall": 0.75,
+        "f1": 0.75,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "transform.split-out"
+        ],
+        "extra": [
+          "google-sheets.delete-sheet"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\X24-x24-text-extract.muntq.json",
+      "unresolved": [
+        "Target Google Sheets spreadsheet ID or name is missing for step s4",
+        "Target sheet name within the spreadsheet is missing for step s4",
+        "Column mapping for customer name, delivery date, and line items is missing for step s4",
+        "Node 'Extract customer name, delivery date, and line items from the email body using Muntq AI.' (s2) needs 'sourceText', but none of the upstream outputs matches it (typed data-flow mismatch).",
+        "Email body content is not available in the Gmail trigger's upstream mappings for s2.",
+        "Spreadsheet ID is missing for s3 and s4.",
+        "Sheet name is missing for s3 and s4.",
+        "The node type for s3 ('google-sheets.delete-sheet') does not match its purpose ('Iterate over the list...'). An iterator/loop node is likely required instead.",
+        "The mechanism to iterate over line items and pass individual items to s4 is not present in the plan steps.",
+        "Node 'Iterate over the list of extracted line items to process each one individually.' (s3) needs a value for 'spreadsheetId'.",
+        "Node 'Iterate over the list of extracted line items to process each one individually.' (s3) needs a value for 'sheetName'.",
+        "Node 'Write the current line item, along with the customer name, as a new row in Google Sheets.' (s4) needs a value for 'spreadsheetId'.",
+        "Node 'Write the current line item, along with the customer name, as a new row in Google Sheets.' (s4) needs a value for 'sheetName'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-new-email-arrives-in-g",
+        "extract-customer-name-delivery-date-and-line-ite",
+        "iterate-over-the-list-of-extracted-line-items-to",
+        "write-the-current-line-item-along-with-the-custo"
+      ],
+      "node_count": 4
+    },
+    {
+      "id": "X25",
+      "title": "X25 — Text · Classify",
+      "prompt": "When a webhook receives a customer message, have Muntq AI label it as a complaint, a compliment or a question with its confidence. Let only the complaints through to the support inbox as an Outlook email, and drop the rest so they never reach a human.",
+      "expected": [
+        "webhook.on-request",
+        "muntq.ai-operation",
+        "flow-control.filter",
+        "outlook.send-message"
+      ],
+      "elapsed_s": 1800.0,
+      "status": "draft",
+      "actual": [
+        "webhook.on-request",
+        "muntq.ai-operation"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Send the message to the support inbox as an Outlook email.' is not represented in the workflow.",
+          "node": null
+        },
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Check if the label is 'complaint'.' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's4' (Send the message to the Outlook support inbox) could not be resolved to an available node — no available node performs the required operation(s) [trigger.receive_email] for provider 'muntq' — a branching node cannot serve a plain action step; a join node cannot serve a p",
+        "resolve: resolve: s3: condition left = '{{node:s2/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: Route 'true' of s3 pointed to an unknown/self target and was dropped.",
+        "resolve: resolve: Condition node s3 had no usable routes.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The webhook payload contains the customer message text in a standard field.",
+        "assumption: Muntq AI returns a structured response with a 'label' and a 'confidence' field.",
+        "assumption: The Outlook email should contain the original customer message content.",
+        "config: assumption: The webhook body contains the customer message text directly.",
+        "config: assumption: The Muntq AI 'Extract (with AI)' operation is suitable for classification tasks when provided with a specific schema and instructions.",
+        "config: assumption: The 'question' field in Muntq AI is treated as the prompt for the AI model when 'Extract' is selected, or it is a required field that must be populated with a relevant string.",
+        "config: s2: omitted 'question': not applicable to the selected mode."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6667,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "flow-control.filter",
+          "outlook.send-message"
+        ],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\X25-x25-text-classify.muntq.json",
+      "unresolved": [
+        "The specific Outlook email address or mailbox for the support inbox is missing for step s4.",
+        "The format of the webhook payload (e.g., JSON structure, field names for the message content) is missing for step s1.",
+        "It is unclear if 'complaint' requires a minimum confidence threshold for step s3.",
+        "Step 's4' (Send the message to the Outlook support inbox) could not be resolved to an available node — no available node performs the required operation(s) [trigger.receive_email] for provider 'muntq' — a branching node cannot serve a plain action step; a join node cannot serve a plain action step. ",
+        "Requirement 'is_complaint' (step 's3') was dropped during graph repair.",
+        "Node 'Classify the message using Muntq AI' (s2) needs 'sourceText', but none of the upstream outputs matches it (typed data-flow mismatch).",
+        "Does 'complaint' require a minimum confidence threshold, or is any label of 'complaint' sufficient regardless of confidence?"
+      ],
+      "keys": [
+        "receive-the-customer-message-via-webhook",
+        "classify-the-message-using-muntq-ai"
+      ],
+      "node_count": 2
+    },
+    {
+      "id": "X26",
+      "title": "X26 — Text · Summarize",
+      "prompt": "Every morning at 9 am, fetch the newest unread email, have Muntq AI summarize its body in three sentences, reply to that same thread with the summary, and also append the date and the summary text as a row in a running digest sheet.",
+      "expected": [
+        "schedule.every",
+        "outlook.get-email",
+        "muntq.ai-operation",
+        "outlook.reply-email",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 896.1,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "muntq.ai-operation",
+        "gmail.reply-email",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Fetch the newest unread email from the inbox.' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's2' (Fetch the newest unread email from the inbox.) could not be resolved to an available node — no available node performs the required operation(s) [trigger.receive_email] for provider 'muntq' — a branching node cannot serve a plain action step; a join node cannot serve a p",
+        "resolve: resolve: step 's3' inherited its unresolved dependency from 's1'.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'email client' is a standard service like Gmail or Outlook, as no specific provider was named.",
+        "assumption: The 'spreadsheet' is a service like Google Sheets or Excel, as no specific provider was named.",
+        "assumption: The date format for the spreadsheet row is standard (e.g., YYYY-MM-DD or locale default).",
+        "config: assumption: The 'Intelligence.Result' output from the Muntq AI step contains the summary text.",
+        "config: assumption: The 'Schedule.RunAt' output from the schedule step contains the current date in a format suitable for the spreadsheet.",
+        "config: s3: omitted 'question': not applicable to the selected mode.",
+        "config: s3: omitted 'schema': not applicable to the selected mode.",
+        "config: s3: 'schema' filled from the catalog's own default for Extract.",
+        "correction 1: s3: configuration adjusted (removed schema; added nothing)."
+      ],
+      "scores": {
+        "precision": 0.75,
+        "recall": 0.6,
+        "f1": 0.6667,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "outlook.get-email",
+          "outlook.reply-email"
+        ],
+        "extra": [
+          "gmail.reply-email"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\X26-x26-text-summarize.muntq.json",
+      "unresolved": [
+        "s2: Specific email account or service (e.g., Gmail, Outlook) to fetch from and reply to.",
+        "s5: Specific spreadsheet ID or URL for the 'running digest sheet'.",
+        "s5: Column mapping for the spreadsheet (which column for date, which for summary).",
+        "Step 's2' (Fetch the newest unread email from the inbox.) could not be resolved to an available node — no available node performs the required operation(s) [trigger.receive_email] for provider 'muntq' — a branching node cannot serve a plain action step; a join node cannot serve a plain action step. ",
+        "Node 'Summarize the body of the fetched email in three sentences.' (s3) needs 'sourceText', but none of the upstream outputs matches it (typed data-flow mismatch).",
+        "A step to fetch the newest unread email is missing from the plan, which is required to provide the email body for summarization and the message ID for replying.",
+        "The ID of the running digest spreadsheet is not specified.",
+        "The name of the sheet within the spreadsheet is not specified.",
+        "Node 'Append the current date and the summary text as a new row in the running digest sheet.' (s5) needs a value for 'spreadsheetId'.",
+        "Node 'Append the current date and the summary text as a new row in the running digest sheet.' (s5) needs a value for 'sheetName'.",
+        "The Google Sheets spreadsheet ID and sheet name for the digest are not provided."
+      ],
+      "keys": [
+        "start-the-workflow-every-morning-at-9-00-am",
+        "summarize-the-body-of-the-fetched-email-in-three",
+        "reply-to-the-same-email-thread-with-the-generate",
+        "append-the-current-date-and-the-summary-text-as-"
+      ],
+      "node_count": 4
+    },
+    {
+      "id": "X27",
+      "title": "X27 — Image · Extract",
+      "prompt": "When a photo of a business card is uploaded through the form, use Muntq AI to extract the name, job title, phone number and email address. Store complete cards straight in Google Sheets, but if any field comes back empty, write the row with a NEEDS FOLLOW-UP flag instead so someone can fill the gaps.",
+      "expected": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 1291.6,
+      "status": "draft",
+      "actual": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "google-sheets.create-spreadsheet",
+        "google-sheets.create-spreadsheet"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s3: Condition 'extracted card details any_empty' tests 's2', but none of its outputs (Intelligence.Result, Intelligence.SchemaValid, Intelligence.FileName, Intelligence.Pages, Intelligence.Warnings, Intelligence.Model, Intelligence.RequestId) can be evaluated with 'any_empty'; its ",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'form' is a generic form submission trigger.",
+        "assumption: Muntq AI is an external service capable of OCR and data extraction.",
+        "assumption: The 'NEEDS FOLLOW-UP' flag is a specific value or column in the Google Sheets row.",
+        "config: assumption: The 'sourceText' input for the AI operation can accept the form submission object which contains the file.",
+        "config: assumption: The 'question' input for the AI operation is used to guide the extraction process.",
+        "config: assumption: The Google Sheets creation steps (s4 and s5) are placeholders for the actual data writing logic, which would typically involve a 'create-row' or 'append-row' operation rather than 'create-spreadsheet'. However, the plan specifies 'create-spreadsheet', so that is configured.",
+        "config: s2: omitted 'question': not applicable to the selected mode.",
+        "config: s2: omitted 'sourceText': not applicable to the selected mode."
+      ],
+      "scores": {
+        "precision": 0.6,
+        "recall": 0.75,
+        "f1": 0.6667,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "google-sheets.add-row"
+        ],
+        "extra": [
+          "google-sheets.create-spreadsheet",
+          "google-sheets.create-spreadsheet"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\X27-x27-image-extract.muntq.json",
+      "unresolved": [
+        "s4: Specific Google Sheets spreadsheet ID or name is missing.",
+        "s5: Specific Google Sheets spreadsheet ID or name is missing.",
+        "s1: Specific form ID or name is missing.",
+        "Condition 'extracted card details any_empty' has no comparison value; supply it before the workflow can branch.",
+        "Condition 'extracted card details any_empty' tests 's2', but none of its outputs (Intelligence.Result, Intelligence.SchemaValid, Intelligence.FileName, Intelligence.Pages, Intelligence.Warnings, Intelligence.Model, Intelligence.RequestId) can be evaluated with 'any_empty'; its branch rules were not ",
+        "The ability to check individual fields (name, job_title, phone_number, email_address) from the AI extraction result for emptiness in the flow-control.if node. The available mappings only provide the entire result object, not individual properties."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-form-is-submitted-with",
+        "extract-name-job-title-phone-number-and-email-ad",
+        "extracted-card-details-any-empty",
+        "store-the-complete-card-details-in-google-sheets",
+        "write-the-card-details-to-google-sheets-with-a-n"
+      ],
+      "node_count": 5
+    },
+    {
+      "id": "X28",
+      "title": "X28 — Image · Classify",
+      "prompt": "When an image arrives in Gmail, have Muntq AI decide whether it is a receipt, a product photo or a screenshot with a confidence score. File receipts into the expense sheet and product photos into the catalogue sheet, and ignore screenshots entirely rather than storing them.",
+      "expected": [
+        "gmail.message-received",
+        "muntq.ai-operation",
+        "flow-control.router",
+        "google-sheets.add-row",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 2030.1,
+      "status": "draft",
+      "actual": [
+        "gmail.message-received",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s3: condition left = '{{node:s2/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: s5: condition left = '{{node:s2/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: Condition node s5 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'expense sheet' and 'catalogue sheet' are Google Sheets.",
+        "assumption: The workflow ignores screenshots by taking no action.",
+        "assumption: The classification result from Muntq AI includes a distinct label for 'screenshot'.",
+        "assumption: The 'expense sheet' and 'catalogue sheet' are Google Sheets, as 'sheets' is the standard term for Google's spreadsheet product and no other spreadsheet application was named.",
+        "assumption: The workflow ignores screenshots by taking no action (no logging, no deletion, no notification) as per 'ignore... entirely'.",
+        "assumption: The classification result from Muntq AI includes a distinct label for 'screenshot' which is used to trigger the ignore path.",
+        "config: assumption: The 'Intelligence.Result' output from Muntq AI is a string or an object that can be directly compared to the classification labels. If it is a nested object, the condition logic in s3 and s5 might need adjustment to target the specific 'label' field if the platform supports deep ",
+        "config: assumption: The 'values' in the Google Sheets steps are mapped to the most relevant available fields from the email and AI classification."
+      ],
+      "scores": {
+        "precision": 0.6667,
+        "recall": 0.8,
+        "f1": 0.7273,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "flow-control.router"
+        ],
+        "extra": [
+          "flow-control.if",
+          "flow-control.if"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\X28-x28-image-classify.muntq.json",
+      "unresolved": [
+        "s4: The specific Google Sheets ID or name for the 'expense sheet' is missing.",
+        "s6: The specific Google Sheets ID or name for the 'catalogue sheet' is missing.",
+        "s2: The specific Muntq AI model or endpoint to use for classification is missing.",
+        "s2: The minimum confidence score threshold required to accept a classification is missing.",
+        "spreadsheetId for s4 (expense sheet)",
+        "sheetName for s4 (expense sheet)",
+        "spreadsheetId for s6 (catalogue sheet)",
+        "sheetName for s6 (catalogue sheet)",
+        "Node 'Add the image to the expense sheet in Google Sheets.' (s4) needs a value for 'spreadsheetId'.",
+        "Node 'Add the image to the expense sheet in Google Sheets.' (s4) needs a value for 'sheetName'.",
+        "Node 'Add the image to the catalogue sheet in Google Sheets.' (s6) needs a value for 'spreadsheetId'.",
+        "Node 'Add the image to the catalogue sheet in Google Sheets.' (s6) needs a value for 'sheetName'."
+      ],
+      "keys": [
+        "start-the-workflow-when-a-new-email-with-an-imag",
+        "classify-the-attached-image-as-a-receipt-product",
+        "the-classification-label-equals-receipt",
+        "add-the-image-to-the-expense-sheet-in-google-she",
+        "the-classification-label-equals-product-photo",
+        "add-the-image-to-the-catalogue-sheet-in-google-s"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "X29",
+      "title": "X29 — Image · Summarize",
+      "prompt": "When an equipment inspection photo is submitted through the form, ask Muntq AI to describe what the image shows in a short paragraph. If the description mentions damage or a fault, alert maintenance with a new Outlook email and log it in the issues sheet; otherwise just append the description to the inspection log.",
+      "expected": [
+        "form.on-submit",
+        "muntq.ai-operation",
+        "flow-control.if",
+        "outlook.send-message",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 2493.2,
+      "status": "draft",
+      "actual": [
+        "form.on-submit",
+        "flow-control.if",
+        "outlook.send-message",
+        "google-sheets.add-row",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Ask Muntq AI to describe the submitted image in a short paragraph.' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's2' (Generate a short AI description of the submitted image.) could not be resolved to an available node — best available candidate 'google-sheets.get-data' scored 0.00 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "resolve: resolve: step 's3' inherited its unresolved dependency from 's1'.",
+        "resolve: resolve: s3: Condition 'the AI-generated image description contains damage or fault' tests 's1', but none of its outputs (Form, Submitted) can be evaluated with 'contains'; its branch rules were not configured.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'issues sheet' and 'inspection log' are managed via Google Sheets.",
+        "assumption: The condition 'mentions damage or a fault' is evaluated by parsing the text output of the AI description.",
+        "assumption: The 'issues sheet' and 'inspection log' are external data stores (e.g., spreadsheets or databases) accessible via API or integration.",
+        "assumption: The workflow assumes the form submission includes the image file or a URL to the image.",
+        "config: assumption: The AI description node (Muntq AI) is assumed to exist between s1 and s3 but is not listed in the plan steps, so its output is not referenceable; conditions and log values fall back to {{node:s1/Form}}.",
+        "config: assumption: s3's condition uses 'contains' for both 'damage' and 'fault' to approximate the 'damage or a fault' requirement.",
+        "config: assumption: Form fields for s1 are inferred from the request context (equipment name, date, photo) since the request does not enumerate them.",
+        "correction 1: resolve: resolve: Step 's2' (Generate a short AI description of the submitted image.) could not be resolved to an available node — best available candidate 'google-sheets.get-data' scored 0.00 < resolution_min_score 0.18. The requirement it carried is not covered."
+      ],
+      "scores": {
+        "precision": 0.8,
+        "recall": 0.8,
+        "f1": 0.8,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "muntq.ai-operation"
+        ],
+        "extra": [
+          "google-sheets.add-row"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\X29-x29-image-summarize.muntq.json",
+      "unresolved": [
+        "Maintenance email address or distribution list for s4",
+        "Issues sheet ID or location for s5",
+        "Inspection log ID or location for s6",
+        "Form ID or submission endpoint for s1",
+        "Step 's2' (Generate a short AI description of the submitted image.) could not be resolved to an available node — best available candidate 'google-sheets.get-data' scored 0.00 < resolution_min_score 0.18. The requirement it carried is not covered.",
+        "Condition 'the AI-generated image description contains damage or fault' tests 's1', but none of its outputs (Form, Submitted) can be evaluated with 'contains'; its branch rules were not configured.",
+        "s4: 'to' (maintenance team email address) - business value not provided",
+        "s5: 'spreadsheetId' and 'sheetName' for the issues sheet - business values not provided",
+        "s6: 'spreadsheetId' and 'sheetName' for the inspection log - business values not provided",
+        "s3/s4/s6: the Muntq AI description output is not present in any step's available_upstream_mappings, so it cannot be referenced directly",
+        "Node 'Send an email to the maintenance team about the detected damage.' (s4) needs a value for 'to'.",
+        "Node 'Log the detected issue in the issues sheet.' (s5) needs a value for 'spreadsheetId'.",
+        "Node 'Log the detected issue in the issues sheet.' (s5) needs a value for 'sheetName'.",
+        "Node 'Append the AI description to the inspection log.' (s6) needs a value for 'spreadsheetId'.",
+        "Node 'Append the AI description to the inspection log.' (s6) needs a value for 'sheetName'.",
+        "s4: 'to' (maintenance team email address) — not provided in the request",
+        "s5: 'spreadsheetId' and 'sheetName' for the issues sheet — not provided in the request",
+        "s6: 'spreadsheetId' and 'sheetName' for the inspection log sheet — not provided in the request",
+        "s3/s4/s6: the Muntq AI description output is not present in any step's available_upstream_mappings, so the AI description cannot be referenced directly"
+      ],
+      "keys": [
+        "start-the-workflow-when-an-equipment-inspection-",
+        "the-ai-generated-image-description-contains-dama",
+        "send-an-email-to-the-maintenance-team-about-the-",
+        "log-the-detected-issue-in-the-issues-sheet",
+        "append-the-ai-description-to-the-inspection-log"
+      ],
+      "node_count": 5
+    }
+  ]
+}

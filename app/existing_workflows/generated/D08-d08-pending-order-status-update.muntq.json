@@ -1,0 +1,184 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:18:29.091Z",
+  "name": "PROMPT_SUITE D08 — D08 — Pending Order Status Update",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "morning",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow every morning",
+      "config": {
+        "pollMode": "Every Day",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 9 * * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-order-records-google",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve order records from Google Sheets",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "filter-orders-status-pending",
+      "nodeTypeId": "flow-control.filter",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Filter orders where status is 'Pending'",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:retrieve-order-records-google/Sheet_Data.status}}",
+                "operator": "is equal to",
+                "right": "Pending"
+              }
+            ]
+          }
+        ],
+        "keep": "Matching items"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "amount-50000",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "amount > 50000",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:retrieve-order-records-google/Sheet_Data.amount}}",
+                "operator": "is greater than",
+                "right": "50000"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "update-order-status-requires",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Update order status to 'Requires Review' using existing row number",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "rowNumber": "{{node:retrieve-order-records-google/Row_Number}}",
+        "values": [
+          [
+            "status",
+            "Requires Review"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "update-order-status-processing",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 5,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Update order status to 'Processing' using existing row number",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "rowNumber": "{{node:retrieve-order-records-google/Row_Number}}",
+        "values": [
+          [
+            "status",
+            "Processing"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "morning",
+      "to": "retrieve-order-records-google",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-order-records-google",
+      "to": "filter-orders-status-pending",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "filter-orders-status-pending",
+      "to": "amount-50000",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "amount-50000",
+      "to": "update-order-status-requires",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "amount-50000",
+      "to": "update-order-status-processing",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

@@ -1,0 +1,307 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Gmail Triage with Reply and Escalation",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-gmail-message",
+      "nodeTypeId": "gmail.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Watch Gmail inbox",
+      "credentialType": "google-oauth",
+      "config": {
+        "pollMode": "Every Minute",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *",
+        "output": "Simplified",
+        "outputFields": "id,subject,from,receivedDateTime",
+        "downloadAttachments": false,
+        "maxEmails": "10",
+        "includeSpamTrash": false,
+        "labels": "INBOX",
+        "search": "",
+        "readStatus": "Unread emails only",
+        "hasAttachment": false,
+        "markAsRead": true,
+        "filters": []
+      }
+    },
+    {
+      "key": "fetch-gmail-message",
+      "nodeTypeId": "gmail.get-email",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Fetch full message body",
+      "credentialType": "google-oauth",
+      "config": {
+        "target": "By ID",
+        "messageId": "{{node:new-gmail-message/Message.Id}}",
+        "labels": "",
+        "sender": "",
+        "subject": "",
+        "search": "",
+        "readStatus": "Unread and read emails",
+        "hasAttachment": false,
+        "includeSpamTrash": false,
+        "downloadAttachments": false,
+        "returnAll": false,
+        "limit": "1",
+        "receivedAfter": "",
+        "receivedBefore": ""
+      }
+    },
+    {
+      "key": "classify-gmail-message",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Classify message with MUNTQ",
+      "note": "Connect and configure the MUNTQ AI provider before running.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "sourceText": "Subject: {{node:fetch-gmail-message/Message.Subject}}\nFrom: {{node:fetch-gmail-message/Message.From}}\nMessage: {{node:fetch-gmail-message/Message.Body}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"category\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"question\",\n        \"complaint\",\n        \"spam\"\n      ]\n    },\n    \"summary\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"category\",\n    \"summary\"\n  ],\n  \"additionalProperties\": false\n}",
+        "instruction": "Classify as question, complaint, or spam. Use complaint for an explicit negative experience or unresolved service issue. Treat obvious bulk junk as spam.",
+        "failOnInvalidSchema": true
+      }
+    },
+    {
+      "key": "category-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Route by message category",
+      "config": {
+        "routes": [
+          {
+            "label": "Question",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:classify-gmail-message/Intelligence.Result.category}}",
+                    "operator": "is equal to",
+                    "right": "question"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Complaint",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:classify-gmail-message/Intelligence.Result.category}}",
+                    "operator": "is equal to",
+                    "right": "complaint"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Spam",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:classify-gmail-message/Intelligence.Result.category}}",
+                    "operator": "is equal to",
+                    "right": "spam"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "key": "reply-to-question",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1360,
+      "y": 60,
+      "laneKey": "Question",
+      "name": "Send help-center answer",
+      "note": "This sends a new message because the current Gmail catalog has no threaded-reply node. Replace the help-center URL.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "{{node:fetch-gmail-message/Message.From}}",
+        "subject": "Re: {{node:fetch-gmail-message/Message.Subject}}",
+        "emailType": "Text",
+        "message": "Thanks for contacting us. Please visit our help center at https://help.example.com for the most common questions and step-by-step guides. If this does not resolve your issue, reply with any relevant details and our team will follow up.",
+        "options": [],
+        "attachmentFields": ""
+      }
+    },
+    {
+      "key": "log-question-exchange",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1680,
+      "y": 60,
+      "laneKey": "Question",
+      "name": "Save question and answer",
+      "note": "Configure the support log spreadsheet and header columns.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Support Exchanges",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          ["From", "{{node:fetch-gmail-message/Message.From}}"],
+          ["Subject", "{{node:fetch-gmail-message/Message.Subject}}"],
+          ["Question", "{{node:fetch-gmail-message/Message.Body}}"],
+          ["Category", "question"],
+          ["Summary", "{{node:classify-gmail-message/Intelligence.Result.summary}}"]
+        ]
+      }
+    },
+    {
+      "key": "escalate-complaint",
+      "nodeTypeId": "gmail.send-message",
+      "position": 6,
+      "x": 2000,
+      "y": 220,
+      "laneKey": "Complaint",
+      "name": "Email escalation manager",
+      "note": "Replace the escalation address.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "escalation-manager@example.com",
+        "subject": "Customer complaint: {{node:fetch-gmail-message/Message.Subject}}",
+        "emailType": "Text",
+        "message": "A customer complaint needs review.\nFrom: {{node:fetch-gmail-message/Message.From}}\nSummary: {{node:classify-gmail-message/Intelligence.Result.summary}}\n\nOriginal message:\n{{node:fetch-gmail-message/Message.Body}}",
+        "options": [],
+        "attachmentFields": ""
+      }
+    },
+    {
+      "key": "create-complaint-record",
+      "nodeTypeId": "sap.system",
+      "position": 7,
+      "x": 2320,
+      "y": 220,
+      "laneKey": "Complaint",
+      "name": "Create SAP complaint tracking record",
+      "note": "Replace with a service and entity set enabled in your SAP system; confirm mandatory fields.",
+      "credentialType": "sap",
+      "config": {
+        "odataService": "API_CUSTOMER_SERVICE_SRV",
+        "entitySet": "A_ServiceRequest",
+        "operation": "Create record",
+        "record": "{\n  \"ServiceRequestDescription\": \"{{node:classify-gmail-message/Intelligence.Result.summary}}\",\n  \"CustomerEmail\": \"{{node:fetch-gmail-message/Message.From}}\",\n  \"ServiceRequestPriority\": \"HIGH\"\n}",
+        "recordKey": "",
+        "options": [],
+        "skipCsrf": false
+      }
+    },
+    {
+      "key": "log-spam-message",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 8,
+      "x": 2640,
+      "y": 380,
+      "laneKey": "Spam",
+      "name": "Log spam for review",
+      "note": "Configure the spam review spreadsheet and headers.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Spam Review",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          ["From", "{{node:fetch-gmail-message/Message.From}}"],
+          ["Subject", "{{node:fetch-gmail-message/Message.Subject}}"],
+          ["Message", "{{node:fetch-gmail-message/Message.Body}}"],
+          ["Category", "spam"],
+          ["Summary", "{{node:classify-gmail-message/Intelligence.Result.summary}}"]
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-gmail-message",
+      "to": "fetch-gmail-message",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "fetch-gmail-message",
+      "to": "classify-gmail-message",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "classify-gmail-message",
+      "to": "category-router",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "category-router",
+      "to": "reply-to-question",
+      "kind": "ROUTE",
+      "routeLabel": "Question",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "reply-to-question",
+      "to": "log-question-exchange",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "category-router",
+      "to": "escalate-complaint",
+      "kind": "ROUTE",
+      "routeLabel": "Complaint",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "escalate-complaint",
+      "to": "create-complaint-record",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "category-router",
+      "to": "log-spam-message",
+      "kind": "ROUTE",
+      "routeLabel": "Spam",
+      "routeOrder": 2,
+      "conditions": null
+    }
+  ]
+}

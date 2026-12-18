@@ -1,0 +1,208 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:25:32.082Z",
+  "name": "PROMPT_SUITE D09 — D09 — Customer Feedback Analysis",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "customer-feedback-form-submitted",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a customer feedback form is submitted",
+      "config": {
+        "title": "Customer Feedback Form",
+        "fields": [
+          {
+            "label": "Name",
+            "type": "text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Email",
+            "type": "email",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Rating",
+            "type": "select",
+            "required": true,
+            "options": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5"
+            ]
+          },
+          {
+            "label": "Comments",
+            "type": "textarea",
+            "required": true,
+            "options": []
+          }
+        ],
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you for your feedback.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-name-email-rating",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract name, email, rating, and comments from the form submission",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"name\": { \"type\": \"string\" },\n    \"email\": { \"type\": \"string\" },\n    \"rating\": { \"type\": \"number\" },\n    \"comments\": { \"type\": \"string\" }\n  },\n  \"required\": [\"name\", \"email\", \"rating\", \"comments\"]\n}",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:customer-feedback-form-submitted/Form}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "classify-feedback-sentiment-positive",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Classify feedback sentiment as Positive, Neutral, or Negative and generate a summary using MUNTQ",
+      "config": {
+        "inputType": "Text",
+        "operation": "Classify file (with AI)",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:extract-name-email-rating/Intelligence.Result}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "save-original-feedback-sentiment",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Save the original feedback, sentiment category, and summary to Google Sheets",
+      "config": {
+        "sheetName": "Feedback",
+        "headers": "Yes",
+        "values": [
+          [
+            "Name",
+            "{{node:extract-name-email-rating/Intelligence.Result}}"
+          ],
+          [
+            "Sentiment",
+            "{{node:classify-feedback-sentiment-positive/Intelligence.Result}}"
+          ],
+          [
+            "Summary",
+            "{{node:classify-feedback-sentiment-positive/Intelligence.Result}}"
+          ]
+        ],
+        "spreadsheetId": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "sentiment-category-equals-negative",
+      "nodeTypeId": "flow-control.if",
+      "position": 4,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "sentiment category equals Negative",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify-feedback-sentiment-positive/Intelligence.Result.label}}",
+                "operator": "is equal to",
+                "right": "Negative"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-notification-support-manager",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send a notification to the support manager about the negative feedback",
+      "config": {
+        "subject": "Negative Feedback Alert",
+        "emailType": "Text",
+        "message": "A new negative feedback submission has been received.\n\nDetails:\n{{node:extract-name-email-rating/Intelligence.Result}}\n\nSentiment Analysis:\n{{node:classify-feedback-sentiment-positive/Intelligence.Result}}",
+        "to": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "customer-feedback-form-submitted",
+      "to": "extract-name-email-rating",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-name-email-rating",
+      "to": "classify-feedback-sentiment-positive",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-feedback-sentiment-positive",
+      "to": "save-original-feedback-sentiment",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-feedback-sentiment-positive",
+      "to": "sentiment-category-equals-negative",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "sentiment-category-equals-negative",
+      "to": "send-notification-support-manager",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

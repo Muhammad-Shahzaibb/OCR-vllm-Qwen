@@ -1,0 +1,187 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Price Floor Correction",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "price-check-schedule",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Run each morning",
+      "config": {
+        "pollMode": "Every Day",
+        "pollHour": "8",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 8 * * *"
+      }
+    },
+    {
+      "key": "read-products",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Read product records",
+      "note": "Configure columns Price, MinimumAdvertisedPrice, and Row_Number from the sheet headers.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Products",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "0",
+        "returnRows": "First rows"
+      }
+    },
+    {
+      "key": "select-under-floor-products",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Select products below minimum advertised price",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "return $input.all().filter((item) => {\n  const row = item.json.Sheet_Data ?? {};\n  const price = Number(row.Price);\n  const floor = Number(row.MinimumAdvertisedPrice ?? row['Minimum Advertised Price']);\n  return Number.isFinite(price) && Number.isFinite(floor) && price < floor;\n}).map((item) => {\n  const row = item.json.Sheet_Data ?? {};\n  const floor = Number(row.MinimumAdvertisedPrice ?? row['Minimum Advertised Price']);\n  return { ...item, json: { ...item.json, CorrectedPrice: floor, ProductName: row.Product ?? row.Name ?? '', PreviousPrice: row.Price } };\n});"
+      }
+    },
+    {
+      "key": "correction-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Update records and prepare manager report",
+      "config": {
+        "routes": [
+          {
+            "label": "Update",
+            "conditions": []
+          },
+          {
+            "label": "Report",
+            "conditions": []
+          }
+        ]
+      }
+    },
+    {
+      "key": "update-product-price",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 4,
+      "x": 1360,
+      "y": 60,
+      "laneKey": "Update",
+      "name": "Update price using existing row number",
+      "note": "Configure the same product spreadsheet used by the read step.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Products",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "rowNumber": "{{node:select-under-floor-products/Row_Number}}",
+        "values": [
+          [
+            "Price",
+            "{{node:select-under-floor-products/CorrectedPrice}}"
+          ],
+          [
+            "Correction Status",
+            "Corrected"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "summarize-price-corrections",
+      "nodeTypeId": "code.run-code",
+      "position": 5,
+      "x": 1680,
+      "y": 220,
+      "laneKey": "Report",
+      "name": "Build corrected product list",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const rows = $input.all().map((item) => item.json);\nreturn [{ json: { Count: rows.length, Products: rows.map((row) => `${row.ProductName}: ${row.PreviousPrice} -> ${row.CorrectedPrice}`).join('\\n') } }];"
+      }
+    },
+    {
+      "key": "email-category-manager",
+      "nodeTypeId": "gmail.send-message",
+      "position": 6,
+      "x": 2000,
+      "y": 220,
+      "laneKey": "Report",
+      "name": "Email corrected products to category manager",
+      "note": "Replace the category manager address.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "category-manager@example.com",
+        "subject": "Products corrected to minimum advertised price",
+        "emailType": "Text",
+        "message": "{{node:summarize-price-corrections/Count}} product(s) corrected:\n\n{{node:summarize-price-corrections/Products}}",
+        "options": [],
+        "attachmentFields": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "price-check-schedule",
+      "to": "read-products",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "read-products",
+      "to": "select-under-floor-products",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "select-under-floor-products",
+      "to": "correction-router",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "correction-router",
+      "to": "update-product-price",
+      "kind": "ROUTE",
+      "routeLabel": "Update",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "correction-router",
+      "to": "summarize-price-corrections",
+      "kind": "ROUTE",
+      "routeLabel": "Report",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "summarize-price-corrections",
+      "to": "email-category-manager",
+      "kind": "MAIN",
+      "conditions": null
+    }
+  ]
+}

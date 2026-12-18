@@ -1,0 +1,159 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:23:41.548Z",
+  "name": "PROMPT_SUITE X23 — X23 — File · Summarize",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "form-submitted",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a form is submitted.",
+      "config": {
+        "title": "Contract Submission",
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-contract-pdf-form",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract the contract PDF from the form submission.",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"contract_content\": { \"type\": \"string\" }\n  },\n  \"required\": [\"contract_content\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "ask-muntq-ai-short",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Ask Muntq AI for a short summary of the contract.",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Summarize (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "pause-workflow-manager-approves",
+      "nodeTypeId": "flow-control.approval",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Pause the workflow until a manager approves or rejects the summary.",
+      "config": {
+        "approvalScope": "Entire batch",
+        "notifyEmail": "",
+        "approvalMessage": "Please review the contract summary and approve or reject.",
+        "approvalFields": "Intelligence.Result"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "approval-status-equals-approved",
+      "nodeTypeId": "flow-control.if",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "approval_status equals approved",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:pause-workflow-manager-approves/Approval.Decision}}",
+                "operator": "is equal to",
+                "right": "approved"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-contract-summary-legal",
+      "nodeTypeId": "outlook.send-message",
+      "position": 5,
+      "x": 1780,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send the contract summary to the legal team using Outlook.",
+      "config": {
+        "to": "",
+        "subject": "Contract Summary for Review",
+        "message": "Please find the summary of the approved contract below:\n\n{{node:ask-muntq-ai-short/Intelligence.Result}}",
+        "emailType": "HTML"
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "form-submitted",
+      "to": "extract-contract-pdf-form",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-contract-pdf-form",
+      "to": "ask-muntq-ai-short",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "ask-muntq-ai-short",
+      "to": "pause-workflow-manager-approves",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "pause-workflow-manager-approves",
+      "to": "approval-status-equals-approved",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "approval-status-equals-approved",
+      "to": "send-contract-summary-legal",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

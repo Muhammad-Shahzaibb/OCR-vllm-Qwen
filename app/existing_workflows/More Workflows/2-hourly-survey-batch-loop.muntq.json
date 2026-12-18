@@ -1,0 +1,204 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Hourly Survey Batch Loop",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "hourly-trigger",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Run every hour",
+      "config": {
+        "pollMode": "Every Hour",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 * * * *"
+      }
+    },
+    {
+      "key": "read-surveys",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Read new survey responses",
+      "note": "Configure the source sheet and ensure response rows include Question, Comment, and Score.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "New Survey Responses",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "0",
+        "returnRows": "First rows"
+      }
+    },
+    {
+      "key": "batch-surveys",
+      "nodeTypeId": "flow-control.loop",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Group responses in batches of 50",
+      "config": {
+        "carry": "A list of items",
+        "batchSize": "50"
+      }
+    },
+    {
+      "key": "format-batch",
+      "nodeTypeId": "code.run-code",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Prepare comments and low-score flag",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const rows = $json.Loop?.Items ?? [];\nconst responses = rows.map((row) => row?.Sheet_Data ?? row);\nconst comments = responses.map((row, index) => `${index + 1}. Question: ${row.Question ?? ''}; score: ${row.Score ?? ''}; comment: ${row.Comment ?? ''}`).join('\\n');\nconst hasLowScore = responses.some((row) => Number(row.Score) < 3) ? 'yes' : 'no';\nreturn [{ json: { BatchNumber: $json.Loop?.Index ?? 1, ResponseCount: rows.length, Comments: comments, HasLowScore: hasLowScore } }];"
+      }
+    },
+    {
+      "key": "summarize-comments",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 4,
+      "x": 1360,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Summarize this batch with MUNTQ AI",
+      "note": "Connect and configure the MUNTQ AI provider before running.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Rewrite (with AI)",
+        "sourceText": "{{node:format-batch/Comments}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"summary\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"summary\"\n  ],\n  \"additionalProperties\": false\n}",
+        "style": "Summarize the survey comments in a concise, neutral paragraph. Mention recurring themes and avoid inventing facts.",
+        "attachmentKey": ""
+      }
+    },
+    {
+      "key": "write-batch-summary",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1680,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Add one batch summary row",
+      "note": "Set the summary spreadsheet ID and matching headers.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Feedback Summary",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          ["Batch", "{{node:format-batch/BatchNumber}}"],
+          ["Response Count", "{{node:format-batch/ResponseCount}}"],
+          ["Summary", "{{node:summarize-comments/Intelligence.Result}}"]
+        ]
+      }
+    },
+    {
+      "key": "low-score-check",
+      "nodeTypeId": "flow-control.if",
+      "position": 6,
+      "x": 2000,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Did this batch contain a score below 3?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:format-batch/HasLowScore}}",
+                "operator": "is equal to",
+                "right": "yes"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "key": "email-support-lead",
+      "nodeTypeId": "gmail.send-message",
+      "position": 7,
+      "x": 2320,
+      "y": 60,
+      "laneKey": "true",
+      "name": "Alert support lead",
+      "note": "Replace the support lead address.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "support-lead@example.com",
+        "subject": "Survey batch contains a score below 3",
+        "emailType": "Text",
+        "message": "Batch {{node:format-batch/BatchNumber}} includes one or more survey scores below 3.\n\nSummary: {{node:summarize-comments/Intelligence.Result}}",
+        "options": [],
+        "attachmentFields": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "hourly-trigger",
+      "to": "read-surveys",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "read-surveys",
+      "to": "batch-surveys",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "batch-surveys",
+      "to": "format-batch",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "format-batch",
+      "to": "summarize-comments",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "summarize-comments",
+      "to": "write-batch-summary",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "write-batch-summary",
+      "to": "low-score-check",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "low-score-check",
+      "to": "email-support-lead",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

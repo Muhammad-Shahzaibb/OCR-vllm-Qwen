@@ -1,0 +1,266 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:41:40.505Z",
+  "name": "PROMPT_SUITE D01 — D01 — Invoice Processing from Outlook",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-email-pdf-attachment",
+      "nodeTypeId": "outlook.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a new email with a PDF attachment is received in Outlook",
+      "config": {
+        "pollMode": "Every Minute",
+        "folder": [
+          "Inbox"
+        ],
+        "readStatus": "Unread emails only",
+        "hasAttachment": true,
+        "downloadAttachments": true,
+        "markAsRead": false,
+        "pollMinute": "0",
+        "pollHour": "9",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "classify-pdf-attachment-cv",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Classify the PDF attachment as CV/Resume, Purchase Order, or Other",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Classify file (with AI)",
+        "failOnInvalidSchema": true,
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "document-classification-equals-purchase",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "the document classification equals Purchase Order",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify-pdf-attachment-cv/Intelligence.Result.label}}",
+                "operator": "is equal to",
+                "right": "Purchase Order"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-po-number-vendor",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Extract PO number, vendor name, and date from the Purchase Order",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"po_number\": { \"type\": \"string\" },\n    \"vendor_name\": { \"type\": \"string\" },\n    \"date\": { \"type\": \"string\" }\n  },\n  \"required\": [\"po_number\", \"vendor_name\", \"date\"]\n}",
+        "instruction": "Extract the Purchase Order number, vendor name, and date from this Purchase Order document.",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "post-extracted-purchase-order",
+      "nodeTypeId": "sap.create-record",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Post the extracted Purchase Order data to SAP",
+      "config": {
+        "record": "{\n  \"po_number\": \"{{node:extract-po-number-vendor/Intelligence.Result}}\",\n  \"vendor_name\": \"{{node:extract-po-number-vendor/Intelligence.Result}}\",\n  \"date\": \"{{node:extract-po-number-vendor/Intelligence.Result}}\"\n}",
+        "options": [],
+        "queryRows": [],
+        "headers": [],
+        "skipCsrf": false,
+        "servicePath": ""
+      },
+      "credentialType": "sap"
+    },
+    {
+      "key": "save-extracted-purchase-order",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Save the extracted Purchase Order information as a new row in Google Sheets",
+      "config": {
+        "headers": "Yes",
+        "values": [
+          [
+            "PO Number",
+            "{{node:extract-po-number-vendor/Intelligence.Result}}"
+          ],
+          [
+            "Vendor Name",
+            "{{node:extract-po-number-vendor/Intelligence.Result}}"
+          ],
+          [
+            "Date",
+            "{{node:extract-po-number-vendor/Intelligence.Result}}"
+          ]
+        ],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "document-classification-equals-cv",
+      "nodeTypeId": "flow-control.if",
+      "position": 6,
+      "x": 1100,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "the document classification equals CV/Resume",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify-pdf-attachment-cv/Intelligence.Result.label}}",
+                "operator": "is equal to",
+                "right": "CV/Resume"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-candidate-details-contact",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 7,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Extract candidate details (contact, experience, education) from the CV/Resume",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "save-extracted-candidate-details",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 8,
+      "x": 1780,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Save the extracted candidate details as a new row in Google Sheets",
+      "config": {
+        "headers": "Yes",
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-email-pdf-attachment",
+      "to": "classify-pdf-attachment-cv",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-pdf-attachment-cv",
+      "to": "document-classification-equals-purchase",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "document-classification-equals-purchase",
+      "to": "extract-po-number-vendor",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "document-classification-equals-purchase",
+      "to": "document-classification-equals-cv",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "extract-po-number-vendor",
+      "to": "post-extracted-purchase-order",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-po-number-vendor",
+      "to": "save-extracted-purchase-order",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "document-classification-equals-cv",
+      "to": "extract-candidate-details-contact",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "extract-candidate-details-contact",
+      "to": "save-extracted-candidate-details",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

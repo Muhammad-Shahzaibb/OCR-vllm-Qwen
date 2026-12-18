@@ -18,7 +18,15 @@ from app.Workflow_generation.config import WorkflowSettings
 from app.Workflow_generation.stages.validator import validate_workflow
 
 EXPORTS_DIR = Path(__file__).resolve().parents[1] / "app" / "existing_workflows"
-EXPORTS = sorted(EXPORTS_DIR.glob("*.json"))
+#: The exports live in sub-folders (``10_Diverse_Workflows/``, ``More Workflows/``).
+#: ``generated/`` (the eval harness's own outputs) is excluded: those are
+#: pipeline drafts whose contents change with every eval run — they are
+#: scored by ``scripts/eval_promptsuite.py``, not treated as reference
+#: fixtures (same policy as ``examples.example_files``).
+EXPORTS = sorted(
+    p for p in EXPORTS_DIR.rglob("*.json")
+    if p.is_file() and "generated" not in p.relative_to(EXPORTS_DIR).parts
+)
 
 #: Findings that would mean the *structure* of a reference export is broken.
 STRUCTURAL_CODES = {

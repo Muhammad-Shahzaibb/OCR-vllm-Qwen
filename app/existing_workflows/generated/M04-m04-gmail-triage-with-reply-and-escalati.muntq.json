@@ -1,0 +1,231 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:28:03.218Z",
+  "name": "PROMPT_SUITE M04 — M04 — Gmail Triage with Reply and Escalation",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-email-arrives-gmail",
+      "nodeTypeId": "gmail.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a new email arrives in Gmail.",
+      "config": {
+        "pollMode": "Every Minute",
+        "labels": [
+          "INBOX"
+        ],
+        "readStatus": "Unread emails only",
+        "hasAttachment": false,
+        "downloadAttachments": false,
+        "markAsRead": false,
+        "pollMinute": "0",
+        "pollHour": "9",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "classify-incoming-email-question",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Classify the incoming email as a question, complaint, or spam using MUNTQ.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Classify file (with AI)",
+        "instruction": "Classify the email as a question, complaint, or spam.",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:new-email-arrives-gmail/Message.Subject}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "classification-equals-question",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "classification equals question",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify-incoming-email-question/Intelligence.Result.label}}",
+                "operator": "is equal to",
+                "right": "question"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-email-sender-canned",
+      "nodeTypeId": "gmail.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send an email to the sender with the canned help-center answer.",
+      "config": {
+        "to": "{{node:new-email-arrives-gmail/Message.From}}",
+        "subject": "Re: {{node:new-email-arrives-gmail/Message.Subject}}",
+        "emailType": "Text",
+        "message": "Thank you for your question. Please refer to our help center for the answer.",
+        "options": []
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "save-exchange-row-google",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Save the exchange as a row in Google Sheets.",
+      "config": {
+        "headers": "Yes",
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "classification-equals-complaint",
+      "nodeTypeId": "flow-control.if",
+      "position": 5,
+      "x": 1100,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "classification equals complaint",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify-incoming-email-question/Intelligence.Result.label}}",
+                "operator": "is equal to",
+                "right": "complaint"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-email-escalation-manager",
+      "nodeTypeId": "gmail.send-message",
+      "position": 6,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send an email to the escalation manager.",
+      "config": {
+        "to": "",
+        "subject": "Escalation: Complaint from {{node:new-email-arrives-gmail/Message.From}}",
+        "emailType": "Text",
+        "message": "A new complaint has been received from {{node:new-email-arrives-gmail/Message.From}}. Subject: {{node:new-email-arrives-gmail/Message.Subject}}",
+        "options": []
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "create-record-sap-tracking",
+      "nodeTypeId": "sap.system",
+      "position": 7,
+      "x": 1780,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Create a record in SAP for tracking.",
+      "config": {
+        "operation": "Create record",
+        "odataService": "",
+        "entitySet": "",
+        "record": "",
+        "recordKey": ""
+      },
+      "credentialType": "sap"
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-email-arrives-gmail",
+      "to": "classify-incoming-email-question",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-incoming-email-question",
+      "to": "classification-equals-question",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classification-equals-question",
+      "to": "send-email-sender-canned",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "classification-equals-question",
+      "to": "classification-equals-complaint",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "send-email-sender-canned",
+      "to": "save-exchange-row-google",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classification-equals-complaint",
+      "to": "send-email-escalation-manager",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "send-email-escalation-manager",
+      "to": "create-record-sap-tracking",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

@@ -1,0 +1,347 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T09:02:51.105Z",
+  "name": "Shipment notification with carrier retry",
+  "nodes": [
+    {
+      "key": "shipment-webhook",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Receives the shipment notification payload.",
+      "name": "Shipment notification webhook",
+      "config": {
+        "method": "POST",
+        "options": [],
+        "rawBody": false,
+        "ignoreBots": true,
+        "acceptFiles": false,
+        "ipAllowlist": "",
+        "responseCode": "202 Accepted",
+        "requireHeaders": []
+      },
+      "credentialType": null
+    },
+    {
+      "key": "validate-payload",
+      "nodeTypeId": "code.run-code",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Checks required shipment fields and normalizes their values.",
+      "name": "Validate shipment payload",
+      "config": {
+        "mode": "Run Once for All Items",
+        "jsCode": "const payload = $json.Body ?? $json;\nif (!payload || typeof payload !== 'object' || Array.isArray(payload)) {\n  throw new Error('Webhook payload must be a JSON object.');\n}\n\nconst required = ['shipmentId', 'status', 'carrier', 'trackingNumber', 'rowNumber'];\nconst missing = required.filter((key) => payload[key] === undefined || payload[key] === null || String(payload[key]).trim() === '');\nif (missing.length > 0) {\n  throw new Error(`Missing required shipment fields: ${missing.join(', ')}`);\n}\n\nconst rowNumber = Number(payload.rowNumber);\nif (!Number.isInteger(rowNumber) || rowNumber < 1) {\n  throw new Error('rowNumber must be a positive integer.');\n}\n\nreturn [{\n  json: {\n    shipmentId: String(payload.shipmentId).trim(),\n    status: String(payload.status).trim(),\n    carrier: String(payload.carrier).trim(),\n    trackingNumber: String(payload.trackingNumber).trim(),\n    rowNumber,\n    recipient: payload.recipient === undefined ? '' : String(payload.recipient).trim()\n  }\n}];",
+        "onError": "Stop scenario",
+        "language": "JavaScript"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "carrier-request",
+      "nodeTypeId": "http.api-request",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "First carrier API attempt.",
+      "name": "Post shipment to carrier API",
+      "config": {
+        "url": "https://httpstat.us/500",
+        "method": "POST",
+        "headers": [],
+        "onError": "Route to error handler",
+        "options": [],
+        "bodyMode": "Key / Value",
+        "bodyRows": [
+          [
+            "shipmentId",
+            "{{node:validate-payload/shipmentId}}"
+          ],
+          [
+            "status",
+            "{{node:validate-payload/status}}"
+          ],
+          [
+            "carrier",
+            "{{node:validate-payload/carrier}}"
+          ],
+          [
+            "trackingNumber",
+            "{{node:validate-payload/trackingNumber}}"
+          ],
+          [
+            "recipient",
+            "{{node:validate-payload/recipient}}"
+          ]
+        ],
+        "maxPages": "20",
+        "queryRows": [],
+        "pagination": "No",
+        "timeoutSeconds": "30"
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "update-shipment-first",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 5,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Updates the shipment row after the first API attempt succeeds.",
+      "name": "Update shipment row after first attempt",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Shipment ID",
+            "{{node:validate-payload/shipmentId}}"
+          ],
+          [
+            "Status",
+            "{{node:validate-payload/status}}"
+          ],
+          [
+            "Carrier",
+            "{{node:validate-payload/carrier}}"
+          ],
+          [
+            "Tracking Number",
+            "{{node:validate-payload/trackingNumber}}"
+          ],
+          [
+            "Recipient",
+            "{{node:validate-payload/recipient}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "rowNumber": "{{node:validate-payload/rowNumber}}",
+        "sheetName": "Sales",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "retry-wait",
+      "nodeTypeId": "flow-control.wait",
+      "position": 3,
+      "x": 760,
+      "y": 400,
+      "laneKey": "error",
+      "note": "Waits 10 minutes before the one retry.",
+      "name": "Wait 10 minutes",
+      "config": {
+        "mode": "For a time",
+        "timezone": "UTC",
+        "waitDays": "0",
+        "waitMode": "For a time",
+        "dailyTime": "12:00",
+        "waitHours": "0",
+        "scheduleDay": "1",
+        "waitMinutes": "1",
+        "scheduleMonth": "January",
+        "scheduleCadence": "Daily",
+        "scheduleWeekdays": "Monday",
+        "scheduleDayOfMonth": "1"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "carrier-retry",
+      "nodeTypeId": "http.api-request",
+      "position": 4,
+      "x": 1100,
+      "y": 400,
+      "laneKey": "error",
+      "note": "The only retry attempt.",
+      "name": "Retry carrier API",
+      "config": {
+        "url": "https://httpbin.org/post",
+        "method": "POST",
+        "headers": [],
+        "onError": "Route to error handler",
+        "options": [],
+        "bodyMode": "Key / Value",
+        "bodyRows": [
+          [
+            "shipmentId",
+            "{{node:validate-payload/shipmentId}}"
+          ],
+          [
+            "status",
+            "{{node:validate-payload/status}}"
+          ],
+          [
+            "carrier",
+            "{{node:validate-payload/carrier}}"
+          ],
+          [
+            "trackingNumber",
+            "{{node:validate-payload/trackingNumber}}"
+          ],
+          [
+            "recipient",
+            "{{node:validate-payload/recipient}}"
+          ]
+        ],
+        "maxPages": "20",
+        "queryRows": [],
+        "pagination": "No",
+        "timeoutSeconds": "30"
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "update-shipment-retry",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 6,
+      "x": 1440,
+      "y": 400,
+      "laneKey": "error",
+      "note": "Updates the shipment row after the retry succeeds.",
+      "name": "Update shipment row after retry",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Shipment ID",
+            "{{node:validate-payload/shipmentId}}"
+          ],
+          [
+            "Status",
+            "{{node:validate-payload/status}}"
+          ],
+          [
+            "Carrier",
+            "{{node:validate-payload/carrier}}"
+          ],
+          [
+            "Tracking Number",
+            "{{node:validate-payload/trackingNumber}}"
+          ],
+          [
+            "Recipient",
+            "{{node:validate-payload/recipient}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "rowNumber": "{{node:validate-payload/rowNumber}}",
+        "sheetName": "Sales",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "email-logistics",
+      "nodeTypeId": "gmail.send-message",
+      "position": 7,
+      "x": 1780,
+      "y": 400,
+      "laneKey": "error",
+      "note": "Runs only if the carrier API fails twice.",
+      "name": "Email logistics team",
+      "config": {
+        "cc": "",
+        "to": "zayan.ali@qbscocloud.net",
+        "bcc": "",
+        "message": "The carrier API failed on both attempts.\n\nPlease investigate the shipment notification and the carrier API response.",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Carrier API failed after retry",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "shipment-webhook",
+      "to": "validate-payload",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "validate-payload",
+      "to": "carrier-request",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "carrier-request",
+      "to": "update-shipment-first",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "carrier-request",
+      "to": "retry-wait",
+      "kind": "ERROR",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retry-wait",
+      "to": "carrier-retry",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "carrier-retry",
+      "to": "update-shipment-retry",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "carrier-retry",
+      "to": "email-logistics",
+      "kind": "ERROR",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": [
+    {
+      "nodeKey": "carrier-request",
+      "keys": [
+        "authType"
+      ]
+    },
+    {
+      "nodeKey": "carrier-retry",
+      "keys": [
+        "authType"
+      ]
+    }
+  ]
+}

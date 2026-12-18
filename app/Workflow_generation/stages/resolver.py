@@ -12,7 +12,9 @@ does it.  Everything here is pure Python:
    never substituted by a vaguely related node.
 2. **Ranking** — a lexical intent score (the shared ``matching`` helpers) gated
    at ``settings.resolution_min_score``, with the hybrid retrieval score used
-   only as a *ranking* signal among candidates that already passed the gate.
+   only as a *ranking* signal among candidates that already passed the gate,
+   plus a bounded few-shot prior from the shipped example workflows
+   (``stages/example_prior.py``) — again only among eligible candidates.
    Embedding similarity alone can never select a node, and no candidate is ever
    forced: below the gate the step is reported unresolved.
 3. **Configuration hints** — ``preset_config`` is derived from catalog metadata
@@ -34,6 +36,7 @@ from typing import Any
 from ..catalog.manager import NodeCatalogManager
 from ..config import WorkflowSettings
 from ..retrieval.engine import RetrievalResult
+from .example_prior import ExamplePrior, get_example_prior
 from ..schemas import (
     AbstractCondition,
     AbstractPlan,
@@ -129,6 +132,9 @@ def resolve_plan(
     issues: list[str] = []
     unresolved: list[str] = list(abstract.unresolved_requirements)
     choices: dict[str, ResolutionChoice] = {}
+    # Few-shot prior: how the shipped example workflows actually wire similar
+    # steps.  Re-ranks eligible candidates only (see example_prior module doc).
+    prior = get_example_prior(settings.examples_dir)
 
     # Provider policy: the request may name a model provider explicitly; the
     # deployment default (MUNTQ) applies to every other AI requirement.
@@ -161,7 +167,7 @@ def resolve_plan(
         step_ops = caps.step_operations(step, analysis)
         entry, choice, why = _resolve_step(
             step, analysis, ret_scores, catalog, settings, known_apps,
-            step_ops=step_ops, requested=requested,
+            step_ops=step_ops, requested=requested, prior=prior,
         )
         if entry is None:
             line = (
@@ -242,6 +248,7 @@ def _resolve_step(
     known_apps: set[str] | None = None,
     step_ops: frozenset[str] | set[str] | None = None,
     requested: str | None = None,
+    prior: "ExamplePrior | None" = None,
 ) -> tuple[dict[str, Any] | None, ResolutionChoice | None, str]:
     probe = _probe(step, analysis)
     primary_probe = _probe(step, analysis, primary=True)
@@ -252,8 +259,24 @@ def _resolve_step(
 
     gate = settings.resolution_min_score
     eligible: list[tuple[float, float, dict[str, Any], list[str]]] = []
+    #: Hard-filter-passing candidates below the gate, ranked but not trusted.
+    below: list[tuple[float, float, dict[str, Any], list[str], set[str]]] = []
     best_rejected: tuple[float, dict[str, Any]] | None = None  # (intent, entry)
     reject_reasons: dict[str, str] = {}
+    # The step names the AI tool itself ("use MUNTQ to write a …"): that
+    # provider's operation node is the only node that can perform it, and its
+    # own copy rarely shares words with the step ("MUNTQ AI Operation" vs
+    # "write a short narrative summary") — without a floor it stays below the
+    # gate while an unrelated node clears it and wins outright (M16).  The
+    # covered requirement descriptions count too: the planner often writes a
+    # step intent that drops the tool name the request gave ("write a short
+    # narrative summary") while the requirement keeps it.
+    provider_texts = [str(getattr(step, "intent", "") or "")]
+    for _ref in getattr(step, "requirement_refs", None) or []:
+        _req = _requirement(analysis, _ref)
+        if _req is not None:
+            provider_texts.append(str(getattr(_req, "description", "") or ""))
+    named_provider = caps.requested_provider(*provider_texts)
 
     for entry in catalog.all_nodes(include_unavailable=False):
         blocked, reason = _hard_filters(step, entry, catalog, required_ops, requested)
@@ -266,14 +289,46 @@ def _resolve_step(
             1.0,
             max(intent_score(probe, entry), intent_score(primary_probe, entry)),
         )
+        if named_provider and caps.node_provider(entry) == named_provider:
+            lex = max(lex, 0.45)
+        lex = _pause_lex(step, entry, lex)
         if best_rejected is None or lex > best_rejected[0]:
             best_rejected = (lex, entry)
-        if lex < gate:
-            continue
         score, reasons = _rank(
-            step, entry, lex, ret_scores, catalog, known_apps, required_ops
+            step, entry, lex, ret_scores, catalog, known_apps, required_ops,
+            probe=probe, prior=prior, primary_probe=primary_probe,
         )
+        node_ops = set(caps.implied_operations(caps.cached_node_operations(entry)))
+        if lex + _pause_tilt(step, entry) < gate:
+            below.append((score, lex, entry, reasons, node_ops))
+            continue
         eligible.append((score, lex, entry, reasons))
+
+    if not eligible and below:
+        # The lexical gate exists to keep an *ambiguous* step from landing on
+        # an unrelated node.  When nothing clears it, a node that performs the
+        # operations this step requires is still a far better answer than no
+        # node at all — the alternative is a plan step with no representation
+        # in the document (M16's "aggregate", M13's "pause", N30's lookup …).
+        floor = 0.05
+        tiers: list[list[tuple[float, float, dict[str, Any], list[str]]]] = []
+        if required_ops:
+            # Tier 1 needs no lexical floor: performing *every* operation the
+            # step requires is precise evidence on its own.
+            tiers.append(
+                [(s, l, e, r) for s, l, e, r, ops in below if required_ops <= ops]
+            )
+            tiers.append(
+                [(s, l, e, r) for s, l, e, r, ops in below
+                 if required_ops & ops and l >= floor]
+            )
+        for tier in tiers:
+            if not tier:
+                continue
+            score, lex, entry, reasons = max(tier, key=lambda t: (t[0], t[1]))
+            reasons = [*reasons, f"gate exemption: {lex:.2f} < {gate:.2f} but performs the required operation(s)"]
+            eligible.append((score, lex, entry, reasons))
+            break
 
     if not eligible:
         blocked = sorted(set(reject_reasons.values()))
@@ -297,6 +352,20 @@ def _resolve_step(
                 + suffix,
             )
         return None, None, "the catalog has no candidate for this step's role" + suffix
+
+    # The request explicitly names an AI tool ("use MUNTQ to write a …"):
+    # among candidates that already passed every hard filter (capability,
+    # IO, provider policy), that provider's operation node is the answer —
+    # a generic node that merely shares words with the intent ("write a
+    # summary" → convert-to-file) must not win on lexical overlap alone
+    # (M16).  The 0.45 floor above only gets it past the gate; this makes
+    # the explicit request decide.
+    if named_provider:
+        preferred = [
+            t for t in eligible if caps.node_provider(t[2]) == named_provider
+        ]
+        if preferred:
+            eligible = preferred
 
     score, lex, entry, reasons = max(eligible, key=lambda t: (t[0], t[1]))
     type_id = str(entry.get("nodeTypeId"))
@@ -359,6 +428,14 @@ def _probe(step: AbstractStep, analysis: AnalyzedRequirements, *, primary: bool 
             step.condition.field or "",
             step.condition.operator or "",
         ]
+    for branch in step.branches:
+        parts.append(branch.label)
+        if branch.condition is not None:
+            parts += [
+                branch.condition.description,
+                branch.condition.field or "",
+                branch.condition.operator or "",
+            ]
     if step.kind == "trigger":
         parts += [analysis.trigger.event, analysis.trigger.source_app or ""]
     probe = plan_intent(parts)
@@ -409,6 +486,72 @@ def _head_action(intent: str) -> str:
     return ""
 
 
+def _pause_tilt(step: AbstractStep, entry: dict[str, Any]) -> float:
+    """±0.15 for the wait/approval pair — a duration is a *time* pause.
+
+    The approval node's own copy ("Pauses a run until a person approves…")
+    makes it lexically plausible for "Pause the run for 2 days", often more
+    so than the Wait node whose title is a single generic verb.  The duration
+    (or a pause head verb without "until") decides: the wait node gains the
+    tilt, and an approval node whose intent never mentions approval loses it —
+    a genuine approval step always says "approval"/"approve"/"review".
+    Applied to the score *and* to the resolution gate, so a wait step whose
+    own wording shares little with the Wait node still clears the gate.
+    """
+    type_id = str(entry.get("nodeTypeId") or "")
+    if type_id not in {"flow-control.wait", "flow-control.approval"}:
+        return 0.0
+    intent = str(getattr(step, "intent", "") or "").lower()
+    head = _head_action(intent)
+    duration = re.search(
+        r"\b\d+\s*(?:minutes?|hours?|days?|weeks?|months?|seconds?)\b", intent
+    )
+    paused = bool(duration) or (
+        head in {"wait", "pause", "delay", "hold"} and "until" not in intent
+    )
+    if not paused:
+        return 0.0
+    if type_id == "flow-control.wait":
+        return 0.15
+    if re.search(r"approv|sanction|authoriz|sign-?off|reject", intent):
+        return 0.0
+    return -0.15
+
+
+def _pause_lex(step: AbstractStep, entry: dict[str, Any], lex: float) -> float:
+    """Lexical disambiguation for the wait/approval pair (M03/M20).
+
+    The approval node's own copy ("Pauses a run until a person approves…")
+    matches pause wording better than the Wait node's generic one-word title,
+    so the ±0.15 score tilt alone cannot overcome a 0.3+ lexical gap.  When
+    the step's head verb asks for a time pause (or carries a duration without
+    naming approval), the approval candidate is capped below the gate and the
+    wait candidate is floored above it — the tilt then decides.  A genuine
+    approval step ("Send the request for approval") has an action head and
+    keeps its score untouched.
+    """
+    type_id = str(entry.get("nodeTypeId") or "")
+    if type_id not in {"flow-control.wait", "flow-control.approval"}:
+        return lex
+    intent = str(getattr(step, "intent", "") or "").lower()
+    head = _head_action(intent)
+    duration = re.search(
+        r"\b\d+\s*(?:minutes?|hours?|days?|weeks?|months?|seconds?)\b", intent
+    )
+    pause_head = head in {"wait", "pause", "delay", "hold"} and "until" not in intent
+    if not (duration or pause_head):
+        return lex
+    if type_id == "flow-control.wait":
+        return max(lex, 0.20)
+    # Approval is wrong for a time pause unless the step's own action asks
+    # for a decision ("wait for the approval" still wants the Wait node).
+    if pause_head or not re.search(
+        r"approv|sanction|authoriz|sign-?off|reject", intent
+    ):
+        return min(lex, 0.15)
+    return lex
+
+
 def _created_object(intent: str) -> str:
     """Head noun of the first create-verb clause ("create a new spreadsheet"
     → "spreadsheet"), articles and the word "new" skipped; "" when the intent
@@ -430,6 +573,33 @@ def _created_object(intent: str) -> str:
     return ""
 
 
+_FILTER_WORDING_RE = re.compile(
+    r"\blet only\b|\bkeep only\b|\bdrop the\b|\bfilter(?:ing)?\s+to\b|\bfilter\b"
+    r"|\bskip the\b|\bignore the\b"
+    r"|\bonly (?:the )?(?:rows|items|products|records|emails|messages|ones)\b",
+    re.IGNORECASE,
+)
+
+
+def _filter_wording(intent: str) -> bool:
+    """Wording that asks for a ONE-OUTPUT test — what ``flow-control.filter`` does.
+
+    "let only the complaints through", "filter to keep only …", "drop the
+    rest" keep matching items and drop everything else: there is no false
+    route to wire, so a boolean if-node would invent one the request never
+    asked for (X25/M11 reference exports wire a plain MAIN chain).
+    """
+    return bool(_FILTER_WORDING_RE.search(intent or ""))
+
+
+def _conditions_input(entry: dict[str, Any]) -> bool:
+    """Whether the node documents a ``conditions`` rules input to configure."""
+    return any(
+        isinstance(i, dict) and i.get("key") == "conditions"
+        for i in (entry.get("inputs") or [])
+    )
+
+
 def _hard_filters(
     step: AbstractStep,
     entry: dict[str, Any],
@@ -443,7 +613,38 @@ def _hard_filters(
             return True, "not a trigger"
     elif step.kind == "condition":
         if not entry.get("branching"):
-            return True, "cannot branch"
+            # A pass-through filter is a legitimate host for a condition step
+            # whose wording asks to filter/keep ("let only the complaints
+            # through", "filter to keep only products below the floor"): it
+            # evaluates the same rule and keeps the matching items, with no
+            # false route (the M11/X25 references).  Every other condition
+            # still requires a real branching node.
+            if not (
+                not step.branches
+                and _filter_wording(step.intent or "")
+                and _conditions_input(entry)
+            ):
+                return True, (
+                    "cannot host named routes (not a per-route router)"
+                    if step.branches
+                    else "cannot branch"
+                )
+        # N-way split (the plan gave named branches): only a node that routes
+        # per route — a ``routes``/routerRules input, i.e. the reference
+        # exports' flow-control.router — can host it.  A boolean if-node
+        # would relabel Gold/Silver/Manual to true/false and lose the plan.
+        if step.branches and entry.get("branching"):
+            input_kinds = {
+                str(i.get("kind"))
+                for i in (entry.get("inputs") or [])
+                if isinstance(i, dict)
+            }
+            branching = entry.get("branching") if isinstance(entry.get("branching"), dict) else {}
+            per_route = branching.get("routing") == "conditions-per-route" or (
+                "routerRules" in input_kinds
+            )
+            if not per_route:
+                return True, "cannot host named routes (not a per-route router)"
     elif step.kind == "join":
         if not entry.get("joins"):
             return True, "cannot join branches"
@@ -524,6 +725,9 @@ def _rank(
     catalog: NodeCatalogManager,
     known_apps: set[str],
     required_ops: set[str] | None = None,
+    probe: set[str] | None = None,
+    prior: "ExamplePrior | None" = None,
+    primary_probe: set[str] | None = None,
 ) -> tuple[float, list[str]]:
     type_id = str(entry.get("nodeTypeId"))
     reasons: list[str] = []
@@ -537,6 +741,47 @@ def _rank(
     if ret > 0:
         score = lex * (1.0 + 0.35 * ret)
         reasons.append(f"retrieval {ret:.2f}")
+
+    # The shipped example workflows: when this step's intent closely matches
+    # an example, the node types that example used are what humans wire for
+    # this kind of work — the tie-breaker between two equally-described
+    # candidates ("Create Sheet" vs "Create Spreadsheet").  Scored on the
+    # probe that matches best: the full probe is diluted by the requirement
+    # text (its coverage gate then fails and the prior never fires), while the
+    # primary probe carries only the step's own words.
+    if prior is not None:
+        best_boost = 0.0
+        best_note = ""
+        for candidate_probe in (probe, primary_probe):
+            if not candidate_probe:
+                continue
+            boost, note = prior.score(candidate_probe, type_id)
+            if boost > best_boost:
+                best_boost, best_note = boost, note
+        if best_boost > 0:
+            score += best_boost
+            reasons.append(f"example {best_boost:.2f} ({best_note})")
+
+    # "Wait for 2 days" is a *time* pause, never a human approval — and the
+    # approval node's own copy ("Pauses a run until a person approves…") makes
+    # both candidates equally plausible to the lexical score, so the duration
+    # (or a pause head verb) decides.  Symmetrically, an approval node whose
+    # intent never mentions approval loses the same amount (see _pause_tilt).
+    delta = _pause_tilt(step, entry)
+    if delta > 0:
+        score += delta
+        reasons.append("time-based pause")
+    elif delta < 0:
+        score += delta
+        reasons.append("a duration is a time pause, not a human approval")
+
+    # "Search Gmail for the latest unread email" must land on the search node,
+    # not on the send node that shares the same app and the same "email" words.
+    if "email.read" in caps.cached_node_operations(entry):
+        head = _head_action(str(getattr(step, "intent", "") or ""))
+        if head in {"search", "fetch", "find", "look", "unread", "get", "read"}:
+            score += 0.15
+            reasons.append(f"head action '{head}' reads mail")
 
     if step.app:
         app = step.app.strip().lower()
@@ -584,9 +829,17 @@ def _rank(
 
     if step.kind == "condition":
         labels = catalog.branching_labels(type_id)
-        if labels == ["true", "false"]:
+        filter_worded = _filter_wording(str(getattr(step, "intent", "") or ""))
+        if labels == ["true", "false"] and not filter_worded:
             score += 0.08
             reasons.append("boolean branch")
+        elif filter_worded and not entry.get("branching") and _conditions_input(entry):
+            # A filter-worded test ("let only the complaints through") wants
+            # matching items KEPT, not a true/false split: the pass-through
+            # filter is the host the request describes, and the boolean
+            # if-node's bonus must not outvote it (X25/M11).
+            score += 0.22
+            reasons.append("pass-through filter for a filter-worded test")
 
     if step.produces and not catalog.output_paths(type_id):
         score -= 0.12
@@ -641,8 +894,12 @@ def _build_node(
     # --- input type hint for the AI operation node ------------------------ #
     if entry.get("nodeTypeId") == "muntq.ai-operation":
         text = " ".join([step.intent, *step.requires, *step.produces]).lower()
-        if any(w in text for w in ("pdf", "file", "attachment", "document", "image", "scan")):
-            preset["inputType"] = "File"
+        # Catalog options: "File / attachment · Text · Image" — image keywords
+        # are checked first so "photo of a document" stays an Image input.
+        if any(w in text for w in ("image", "photo", "picture", "screenshot")):
+            preset["inputType"] = "Image"
+        elif any(w in text for w in ("pdf", "file", "attachment", "document", "scan")):
+            preset["inputType"] = "File / attachment"
         elif any(w in text for w in ("text", "message", "body", "chat", "content")):
             preset["inputType"] = "Text"
 
@@ -662,6 +919,62 @@ def _build_node(
     return node, issues, unresolved
 
 
+_DESC_OPERATOR_RE = re.compile(
+    r"\b(?:is\s+not|is|are|equals?|contains?|starts\s+with|ends\s+with|"
+    r"greater\s+than|less\s+than|missing|empty|not\s+empty)\b|>=|<=|>",
+    re.IGNORECASE,
+)
+_DESC_LEAD_RE = re.compile(
+    r"^(?:if|when|whether|that|which|the|a|an|test|check|based\s+on|on)\s+",
+    re.IGNORECASE,
+)
+
+
+def _field_from_description(description: str) -> str:
+    """The tested field as the plan *words* it ("account tier equals gold").
+
+    Used when the condition states no ``field`` of its own and the source
+    declares no outputs to select from: the description's leading noun phrase
+    before the operator is the only honest ground for the rule — the reference
+    exports do the same (``{{node:normalize-tier/TierBucket}}``).
+    """
+    text = " ".join(str(description or "").split())
+    if not text:
+        return ""
+    match = _DESC_OPERATOR_RE.search(text)
+    head = (text[: match.start()] if match else text).strip(" ,:;-")
+    for _ in range(4):
+        stripped = _DESC_LEAD_RE.sub("", head).strip(" ,:;-")
+        if stripped == head:
+            break
+        head = stripped
+    if not head:
+        return ""
+    return " ".join(head.split()[:4])
+
+
+def _field_path(field: str) -> str:
+    """The export path for a field stated on a pass-through source.
+
+    The reference exports route on nodes that declare no outputs (code,
+    http, approve) by naming the tested field in PascalCase —
+    ``tier bucket`` → ``TierBucket``, ``status code`` → ``StatusCode``,
+    ``amount missing`` → ``AmountMissing``.  Dotted fields keep their
+    segments (``approval decision`` → ``Approval.Decision``).  The validator
+    reports these as ``UNVERIFIABLE_OUTPUT_PATH`` warnings, never errors,
+    because the source declares nothing to check against.
+    """
+    if not field:
+        return ""
+    out: list[str] = []
+    for segment in str(field).strip().split("."):
+        letters = re.findall(r"[A-Za-z0-9]+", segment)
+        if not letters:
+            continue
+        out.append("".join(w[:1].upper() + w[1:] for w in letters))
+    return ".".join(out)
+
+
 def _apply_conditions(
     abstract: AbstractPlan,
     resolved: dict[str, PlanNode],
@@ -675,11 +988,21 @@ def _apply_conditions(
     }
     for step in abstract.steps:
         node = resolved.get(step.id)
-        if node is None or node.role != "condition" or step.condition is None:
+        if node is None or node.role != "condition":
             continue
-        entry = catalog.get(node.node_type_id)
-        if entry is None or "conditions" not in catalog.input_keys(node.node_type_id):
-            continue  # e.g. router: route rules format is undocumented — no preset
+        input_keys = catalog.input_keys(node.node_type_id)
+        # Multi-way split: the router's per-route rules (examples:
+        # {"routes": [{"label": "Gold", "conditions": [{...}]}]}).
+        if step.branches and "routes" in input_keys:
+            _apply_router_routes(
+                step, node, abstract, resolved, catalog,
+                non_condition_ids, issues, unresolved,
+            )
+            continue
+        if step.condition is None:
+            continue
+        if "conditions" not in input_keys:
+            continue  # no documented rules format — never guess one
 
         cond = step.condition
         source_id = _condition_source(step, abstract, non_condition_ids, catalog, resolved)
@@ -695,15 +1018,6 @@ def _apply_conditions(
         source_node = resolved[source_id]
         source_entry = catalog.get(source_node.node_type_id) or {}
         outputs = catalog.output_paths(source_node.node_type_id)
-        if not outputs:
-            line = (
-                f"Condition '{(cond.description or step.intent)[:80]}' tests "
-                f"'{source_id}' which declares no outputs; its branch rules were not "
-                "configured."
-            )
-            issues.append(f"resolve: {step.id}: {line}")
-            unresolved.append(line)
-            continue
 
         operator = _map_operator(cond.operator)
         value = (cond.value or "").strip()
@@ -718,10 +1032,33 @@ def _apply_conditions(
         # Typed operand selection: never the first declared output, never an
         # output whose type cannot be evaluated with this operator.
         source_operation = (source_node.preset_config or {}).get("operation")
-        path, basis = _select_condition_path(
-            source_entry, outputs, cond, operator, value,
-            operation=str(source_operation) if source_operation else None,
-        )
+        if not outputs:
+            # Pass-through source (code/http/approve …): the reference
+            # exports ground such rules in the stated field itself
+            # ({{node:normalize-tier/TierBucket}}) — the validator reports
+            # them as unverifiable warnings, never errors.  Only honest when
+            # the condition actually names a field; failing that, the field
+            # the condition's own wording tests is still stated evidence.
+            fallback = _field_path(cond.field or _field_from_description(cond.description))
+            if not fallback:
+                line = (
+                    f"Condition '{(cond.description or step.intent)[:80]}' tests "
+                    f"'{source_id}' which declares no outputs and states no field; "
+                    "its branch rules were not configured."
+                )
+                issues.append(f"resolve: {step.id}: {line}")
+                if line not in unresolved:
+                    unresolved.append(line)
+                continue
+            path, basis = fallback, (
+                f"stated field on pass-through source '{source_id}' "
+                "(source declares no outputs)"
+            )
+        else:
+            path, basis = _select_condition_path(
+                source_entry, outputs, cond, operator, value,
+                operation=str(source_operation) if source_operation else None,
+            )
         if path is None:
             line = (
                 f"Condition '{(cond.description or step.intent)[:80]}' tests "
@@ -752,6 +1089,133 @@ def _apply_conditions(
         )
 
 
+def _apply_router_routes(
+    step: AbstractStep,
+    node: PlanNode,
+    abstract: AbstractPlan,
+    resolved: dict[str, PlanNode],
+    catalog: NodeCatalogManager,
+    non_condition_ids: set[str],
+    issues: list[str],
+    unresolved: list[str],
+) -> None:
+    """Build the router's ``routes`` config: one entry per branch.
+
+    Format taken verbatim from the reference exports::
+
+        {"routes": [{"label": "Gold",
+                     "conditions": [{"combinator": "AND",
+                                     "rules": [{"left": "{{node:…/…}}",
+                                                "operator": "is equal to",
+                                                "right": "gold"}]}]}]}
+
+    A branch without a stated condition becomes a catch-all entry with an
+    empty ruleset (never an invented rule); a branch whose rule cannot be
+    grounded in a declared output is reported, not wired to a guess.
+    """
+    cond0 = step.condition or next(
+        (b.condition for b in step.branches if b.condition is not None), None
+    )
+    source_id = _condition_source(step, abstract, non_condition_ids, catalog, resolved)
+    if source_id is None:
+        line = (
+            f"Router '{(step.intent or '')[:80]}' has no resolved upstream step "
+            "to test; its route rules were not configured."
+        )
+        issues.append(f"resolve: {step.id}: {line}")
+        unresolved.append(line)
+        node.preset_config["routes"] = [
+            {"label": (b.label or f"Route {i + 1}").strip(), "conditions": []}
+            for i, b in enumerate(step.branches)
+        ]
+        return
+
+    source_node = resolved[source_id]
+    source_entry = catalog.get(source_node.node_type_id) or {}
+    outputs = catalog.output_paths(source_node.node_type_id)
+    source_operation = (source_node.preset_config or {}).get("operation")
+
+    routes: list[dict[str, Any]] = []
+    first_rule: tuple[str, str, str, str] | None = None  # (path, op, value, desc)
+    for idx, branch in enumerate(step.branches):
+        label = (branch.label or "").strip() or f"Route {idx + 1}"
+        entry_route: dict[str, Any] = {"label": label, "conditions": []}
+        cond = branch.condition
+        routes.append(entry_route)
+        if cond is None:
+            continue  # catch-all route: no rule, matches what the plan stated
+        operator = _map_operator(cond.operator)
+        value = (cond.value or "").strip()
+        if not value and operator not in _VALUELESS_OPERATORS:
+            line = (
+                f"Router route '{label}' ({(cond.description or '')[:60]}) has no "
+                "comparison value; supply it before the workflow can branch."
+            )
+            if line not in unresolved:
+                unresolved.append(line)
+        if not outputs:
+            # Pass-through source: ground the rule in the stated field, the
+            # way the reference exports do ({{node:normalize-tier/TierBucket}}).
+            fallback = _field_path(cond.field or _field_from_description(cond.description))
+            if not fallback:
+                line = (
+                    f"Router route '{label}' tests '{source_id}' which declares "
+                    "no outputs and states no field; its rule was not configured."
+                )
+                issues.append(f"resolve: {step.id}: {line}")
+                if line not in unresolved:
+                    unresolved.append(line)
+                continue
+            path, basis = fallback, (
+                f"stated field on pass-through source '{source_id}' "
+                "(source declares no outputs)"
+            )
+        else:
+            path, basis = _select_condition_path(
+                source_entry, outputs, cond, operator, value,
+                operation=str(source_operation) if source_operation else None,
+            )
+        if path is None:
+            line = (
+                f"Router route '{label}' tests '{source_id}', but none of its "
+                f"outputs ({', '.join(outputs)}) can be evaluated with "
+                f"'{operator}'; its rule was not configured."
+            )
+            issues.append(f"resolve: {step.id}: {line}")
+            if line not in unresolved:
+                unresolved.append(line)
+            continue
+        entry_route["conditions"] = [
+            {
+                "combinator": "AND",
+                "rules": [
+                    {
+                        "left": "{{node:%s/%s}}" % (source_id, path),
+                        "operator": operator,
+                        "right": value,
+                    }
+                ],
+            }
+        ]
+        if first_rule is None:
+            first_rule = (path, operator, value, cond.description or step.intent)
+        issues.append(
+            f"resolve: {step.id}: route '{label}' left = "
+            f"'{{{{node:{source_id}/{path}}}}}' ({basis})."
+        )
+
+    node.preset_config["routes"] = routes
+    if first_rule is not None:
+        path, operator, value, description = first_rule
+        node.condition = PlannedCondition(
+            source_step=source_id,
+            source_path=path,
+            operator=operator,
+            value=value,
+            description=description[:200],
+        )
+
+
 def _condition_source(
     step: AbstractStep,
     abstract: AbstractPlan,
@@ -772,6 +1236,11 @@ def _condition_source(
     queue: list[str] = []
     if cond is not None and cond.source_step:
         queue.append(cond.source_step)
+    else:
+        for branch in step.branches:
+            if branch.condition is not None and branch.condition.source_step:
+                queue.append(branch.condition.source_step)
+                break
     queue.extend(step.depends_on)
 
     def _enqueue(current: str) -> None:
@@ -910,20 +1379,13 @@ def _select_condition_path(
     field = (cond.field or "").strip()
 
     # --- tier 0: the Classify result contract ---------------------------- #
-    if operation == "Classify":
+    if operation and "classif" in operation.lower():
+        # The catalog's option is "Classify file (with AI)"; match on the verb
+        # so vocabulary updates never silently disable this tier.
         # The contract's keys live *under* the node's structured result
         # output; a bare "label" is not a declared path and the validator
         # rejects it (the reference exports write Intelligence.Result.label).
         container = _classify_container(entry, outputs)
-        if (
-            container
-            and _is_classification_field(field)
-            and caps.operand_problem(caps.TEXT, operator, value) is None
-        ):
-            return (
-                f"{container}.label",
-                "the Classify result's 'label' (the platform's classify contract)",
-            )
         if container:
             for leaf in ("confidence", "reason"):
                 sub = f"{container}.{leaf}"
@@ -936,6 +1398,22 @@ def _select_condition_path(
                         sub,
                         f"matched '{field}' in the Classify result ({leaf_type})",
                     )
+            # Everything else the plan tests on a classify node IS the label:
+            # the payload ("invoice", "purchase order") lives there whatever
+            # the plan calls the field ("document type", "type", "kind").
+            # A field that concept-matches a declared output keeps tier 1's
+            # say — a "filename" test must stay on FileName.
+            if caps.operand_problem(caps.TEXT, operator, value) is None and (
+                _is_classification_field(field)
+                or max(
+                    (concept_match(field, path) for path in outputs), default=0.0
+                )
+                < 0.45
+            ):
+                return (
+                    f"{container}.label",
+                    "the Classify result's 'label' (the platform's classify contract)",
+                )
 
     ranked = sorted(((concept_match(field, path), path) for path in outputs), reverse=True)
     for score, path in ranked:
@@ -1033,26 +1511,50 @@ def _wire_edges(
             if node.id not in source.next:
                 source.next.append(node.id)
 
-    # ROUTE edges from on_true / on_false (null = explicit terminal branch)
+    # ROUTE edges: branches (multi-way router) or on_true/on_false (binary)
     for step in abstract.steps:
         node = resolved.get(step.id)
         if node is None or node.role != "condition":
             continue
-        labels = catalog.branching_labels(node.node_type_id) or list(settings.router_labels)
-        true_label = "true" if "true" in labels else labels[0]
-        false_label = "false" if "false" in labels else (
-            labels[1] if len(labels) > 1 else labels[-1]
-        )
+        entry = catalog.get(node.node_type_id) or {}
+        if not entry.get("branching"):
+            # Pass-through test (a filter node hosts this condition): the node
+            # has a single output — matching items simply continue — so the
+            # on_true target becomes a plain MAIN successor and there are no
+            # branch routes (the M11/X25 references wire a linear MAIN chain).
+            # Non-matching items are dropped by the filter itself.
+            if (
+                step.on_true is not None
+                and step.on_true != node.id
+                and resolved.get(step.on_true) is not None
+                and step.on_true not in node.next
+            ):
+                node.next.append(step.on_true)
+            continue
         routes: list[PlanRoute] = []
-        if step.on_true is not None:
-            routes.append(PlanRoute(label=true_label, order=0, next=step.on_true))
-        if step.on_false is not None:
-            routes.append(PlanRoute(label=false_label, order=1, next=step.on_false))
-        if not routes:
-            # both targets explicitly null → terminal branch intent preserved;
-            # the validator reports whether this runtime supports it.
-            routes.append(PlanRoute(label=true_label, order=0, next=None))
-            routes.append(PlanRoute(label=false_label, order=1, next=None))
+        if step.branches:
+            seen_labels: set[str] = set()
+            for idx, branch in enumerate(step.branches):
+                label = (branch.label or "").strip() or f"Route {idx + 1}"
+                while label in seen_labels:
+                    label = f"{label}-{len(seen_labels) + 1}"
+                seen_labels.add(label)
+                routes.append(PlanRoute(label=label, order=len(routes), next=branch.next))
+        else:
+            labels = catalog.branching_labels(node.node_type_id) or list(settings.router_labels)
+            true_label = "true" if "true" in labels else labels[0]
+            false_label = "false" if "false" in labels else (
+                labels[1] if len(labels) > 1 else labels[-1]
+            )
+            if step.on_true is not None:
+                routes.append(PlanRoute(label=true_label, order=0, next=step.on_true))
+            if step.on_false is not None:
+                routes.append(PlanRoute(label=false_label, order=1, next=step.on_false))
+            if not routes:
+                # both targets explicitly null → terminal branch intent preserved;
+                # the validator reports whether this runtime supports it.
+                routes.append(PlanRoute(label=true_label, order=0, next=None))
+                routes.append(PlanRoute(label=false_label, order=1, next=None))
         node.routes = routes
         node.next = []
 
@@ -1069,6 +1571,14 @@ def _wire_edges(
         for route in node.routes
         if route.next
     }
+    # A pass-through condition (filter) exits through MAIN, not routes — its
+    # on_true successor is just as explicitly branch-wired as a ROUTE target.
+    route_targets.update(
+        target
+        for node in resolved.values()
+        if node.role == "condition" and not node.routes
+        for target in node.next
+    )
     for step in abstract.steps:
         node = resolved.get(step.id)
         if node is None or step.kind != "action" or step.id in route_targets:

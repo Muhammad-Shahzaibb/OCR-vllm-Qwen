@@ -1,0 +1,140 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:37:01.457Z",
+  "name": "PROMPT_SUITE M11 — M11 — Price Floor Correction",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "morning",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow every morning.",
+      "config": {
+        "pollMode": "Every Day",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-product-records-google",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve product records from Google Sheets.",
+      "config": {
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100",
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "price-less-minimum-advertised",
+      "nodeTypeId": "flow-control.filter",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "price less_than minimum advertised price",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:retrieve-product-records-google/Sheet_Data.price}}",
+                "operator": "less_than",
+                "right": "minimum advertised price"
+              }
+            ]
+          }
+        ],
+        "keep": "Matching items"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "update-filtered-rows-corrected",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Update the filtered rows to the corrected price using the existing row number.",
+      "config": {
+        "headers": "Yes",
+        "rowNumber": "{{node:retrieve-product-records-google/Row_Number}}",
+        "values": [],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "email-category-manager-list",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Email the category manager a list of the corrected products.",
+      "config": {
+        "subject": "Corrected product prices",
+        "emailType": "Text",
+        "message": "",
+        "to": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "morning",
+      "to": "retrieve-product-records-google",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-product-records-google",
+      "to": "price-less-minimum-advertised",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "price-less-minimum-advertised",
+      "to": "update-filtered-rows-corrected",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "update-filtered-rows-corrected",
+      "to": "email-category-manager-list",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

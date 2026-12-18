@@ -1,0 +1,233 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "MUNTQ Translation Digest",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "weekday-schedule",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Run at 8 AM on weekdays",
+      "config": {
+        "pollMode": "Custom (Cron)",
+        "pollHour": "8",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 8 * * 1-5"
+      }
+    },
+    {
+      "key": "read-new-reviews",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Read new product reviews",
+      "note": "Configure the source sheet with Review, Product, and Review ID columns.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "New Reviews",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "0",
+        "returnRows": "First rows"
+      }
+    },
+    {
+      "key": "translate-review",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Detect language and translate review",
+      "note": "Connect and configure the MUNTQ AI provider before running.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "sourceText": "Product: {{node:read-new-reviews/Sheet_Data.Product}}\nReview: {{node:read-new-reviews/Sheet_Data.Review}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"language\": {\n      \"type\": \"string\"\n    },\n    \"translation\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"language\",\n    \"translation\"\n  ],\n  \"additionalProperties\": false\n}",
+        "instruction": "Detect the review language. Return a faithful English translation. If the review is already English, return it unchanged.",
+        "failOnInvalidSchema": true
+      }
+    },
+    {
+      "key": "translation-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Save translations and prepare digest",
+      "config": {
+        "routes": [
+          {
+            "label": "SaveNonEnglish",
+            "conditions": []
+          },
+          {
+            "label": "Digest",
+            "conditions": []
+          }
+        ]
+      }
+    },
+    {
+      "key": "non-english-check",
+      "nodeTypeId": "flow-control.if",
+      "position": 4,
+      "x": 1360,
+      "y": 60,
+      "laneKey": "SaveNonEnglish",
+      "name": "Was the review not in English?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:translate-review/Intelligence.Result.language}}",
+                "operator": "does not contain",
+                "right": "English"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "key": "save-translation",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1680,
+      "y": 220,
+      "laneKey": "true",
+      "name": "Save non-English translation",
+      "note": "Configure the translations spreadsheet and header columns.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Translations",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "ReviewId",
+            "{{node:read-new-reviews/Sheet_Data.ReviewId}}"
+          ],
+          [
+            "Product",
+            "{{node:read-new-reviews/Sheet_Data.Product}}"
+          ],
+          [
+            "Original Review",
+            "{{node:read-new-reviews/Sheet_Data.Review}}"
+          ],
+          [
+            "Language",
+            "{{node:translate-review/Intelligence.Result.language}}"
+          ],
+          [
+            "English Translation",
+            "{{node:translate-review/Intelligence.Result.translation}}"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "build-translation-digest",
+      "nodeTypeId": "code.run-code",
+      "position": 6,
+      "x": 2000,
+      "y": 380,
+      "laneKey": "Digest",
+      "name": "Build one daily translation digest",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const rows = $input.all().map((item) => item.json);\nconst translated = rows.filter((row) => !String(row.Intelligence?.Result?.language ?? '').toLowerCase().includes('english'));\nif (translated.length === 0) return [];\nreturn [{ json: { Count: translated.length, Digest: translated.map((row) => `Product: ${row.Sheet_Data?.Product ?? ''}\\nLanguage: ${row.Intelligence?.Result?.language ?? ''}\\nTranslation: ${row.Intelligence?.Result?.translation ?? ''}`).join('\\n\\n---\\n\\n') } }];"
+      }
+    },
+    {
+      "key": "email-translation-digest",
+      "nodeTypeId": "gmail.send-message",
+      "position": 7,
+      "x": 2320,
+      "y": 380,
+      "laneKey": "Digest",
+      "name": "Email digest to marketing",
+      "note": "Replace the marketing team address.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "marketing@example.com",
+        "subject": "Daily product review translations",
+        "emailType": "Text",
+        "message": "{{node:build-translation-digest/Count}} review(s) translated today:\n\n{{node:build-translation-digest/Digest}}",
+        "options": [],
+        "attachmentFields": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "weekday-schedule",
+      "to": "read-new-reviews",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "read-new-reviews",
+      "to": "translate-review",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "translate-review",
+      "to": "translation-router",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "translation-router",
+      "to": "non-english-check",
+      "kind": "ROUTE",
+      "routeLabel": "SaveNonEnglish",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "non-english-check",
+      "to": "save-translation",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "translation-router",
+      "to": "build-translation-digest",
+      "kind": "ROUTE",
+      "routeLabel": "Digest",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "build-translation-digest",
+      "to": "email-translation-digest",
+      "kind": "MAIN",
+      "conditions": null
+    }
+  ]
+}

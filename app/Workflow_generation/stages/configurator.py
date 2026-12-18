@@ -24,6 +24,7 @@ from typing import Any, Iterable, Sequence
 
 from ..catalog.manager import NodeCatalogManager
 from ..config import WorkflowSettings
+from ..examples import iter_examples
 from ..llm import StructuredLLM, StructuredOutputError
 from ..prompts import CONFIGURATOR_SYSTEM, build_configurator_user
 from ..schemas import (
@@ -150,6 +151,24 @@ async def configure_nodes(
         for key in missing:
             if key in config:
                 continue
+            spec = next(
+                (i for i in entry.get("inputs") or []
+                 if isinstance(i, dict) and i.get("key") == key),
+                None,
+            )
+            kind = str((spec or {}).get("kind") or "text")
+            # A free-text fill-in the user has to supply (recipient address,
+            # spreadsheet id, service path …) is not a *gap in the workflow* —
+            # the shape is fully defined.  Emit the key empty so the document
+            # stays internally consistent, and surface it as a note instead of
+            # an unresolved requirement that would fail validation.
+            if kind in ("text", "textarea", "code"):
+                config[key] = ""
+                notes.append(
+                    f"'{key}' left empty: a value must be supplied by the user "
+                    "before the workflow runs (fill-in)."
+                )
+                continue
             line = f"Node '{plan_node.name or plan_node.node_type_id}' ({plan_node.id}) needs a value for '{key}'."
             if line not in outcome.unresolved:
                 outcome.unresolved.append(line)
@@ -272,11 +291,7 @@ def load_example_config_keys(settings: WorkflowSettings) -> dict[str, set[str]]:
     result: dict[str, set[str]] = {}
     if not directory.exists():
         return result
-    for path in directory.glob("*.muntq.json"):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
+    for _path, data in iter_examples(directory):
         for node in data.get("nodes") or []:
             if not isinstance(node, dict):
                 continue
@@ -507,6 +522,42 @@ def parse_options(value: Any) -> list[str]:
     return []
 
 
+def _clean_condition_groups(value: Any) -> list[dict[str, Any]] | None:
+    """Normalise a ``conditions`` value to the catalog's rule-group shape.
+
+    Returns ``None`` when the value is not a usable rule-group list — the
+    caller then rejects the value (``_INVALID``) rather than writing a
+    malformed ruleset into the export.  Shared by the ``conditions`` and
+    ``routerRules`` input kinds (a router route embeds the same groups).
+    """
+    if not isinstance(value, list):
+        return None
+    if not value:
+        return []  # an explicitly empty rule list stays empty (legacy behaviour)
+    groups: list[dict[str, Any]] = []
+    for group in value:
+        if not isinstance(group, dict):
+            return None
+        rules = group.get("rules")
+        if not isinstance(rules, list) or not rules:
+            return None
+        clean_rules = []
+        for rule in rules:
+            if not isinstance(rule, dict) or "left" not in rule:
+                return None
+            clean_rules.append(
+                {
+                    "left": str(rule.get("left", "")),
+                    "operator": str(rule.get("operator", "is equal to")),
+                    "right": rule.get("right", ""),
+                }
+            )
+        groups.append(
+            {"combinator": str(group.get("combinator") or "AND"), "rules": clean_rules}
+        )
+    return groups
+
+
 def coerce(spec: dict[str, Any], value: Any) -> Any:
     """Coerce a proposed value to the declared kind; ``_INVALID`` when impossible."""
     kind = spec.get("kind") or "text"
@@ -579,35 +630,27 @@ def coerce(spec: dict[str, Any], value: Any) -> Any:
         return _INVALID
 
     if kind == "conditions":
-        if not isinstance(value, list):
-            return _INVALID
-        groups: list[dict[str, Any]] = []
-        for group in value:
-            if not isinstance(group, dict):
-                return _INVALID
-            rules = group.get("rules")
-            if not isinstance(rules, list) or not rules:
-                return _INVALID
-            clean_rules = []
-            for rule in rules:
-                if not isinstance(rule, dict) or "left" not in rule:
-                    return _INVALID
-                clean_rules.append(
-                    {
-                        "left": str(rule.get("left", "")),
-                        "operator": str(rule.get("operator", "is equal to")),
-                        "right": rule.get("right", ""),
-                    }
-                )
-            groups.append(
-                {"combinator": str(group.get("combinator") or "AND"), "rules": clean_rules}
-            )
-        return groups
+        groups = _clean_condition_groups(value)
+        return _INVALID if groups is None else groups
 
     if kind == "routerRules":
+        # Reference exports: [{"label": "Gold", "conditions": [{...}]}] — one
+        # entry per route, label exactly matching the ROUTE edge's routeLabel.
         if not isinstance(value, list):
             return _INVALID
-        return value
+        routes: list[dict[str, Any]] = []
+        for item in value:
+            if not isinstance(item, dict) or not item.get("label"):
+                return _INVALID
+            raw_groups = item.get("conditions")
+            if raw_groups in (None, []):
+                groups: list[dict[str, Any]] = []  # catch-all route
+            else:
+                groups = _clean_condition_groups(raw_groups)
+                if groups is None:
+                    return _INVALID
+            routes.append({"label": str(item.get("label")), "conditions": groups})
+        return routes
 
     if kind == "formFields":
         if not isinstance(value, list):
@@ -669,11 +712,18 @@ def inactive_keys(entry: dict[str, Any], config: dict[str, Any]) -> set[str]:
             inactive.add("base64")
 
     if type_id == "muntq.ai-operation":
-        operation = str(config.get("operation") or "Extract")
-        if operation == "Classify":
+        # The catalog marks schema/sourceText/question all `required` while the
+        # form only shows each one for its own mode ("The operation list updates
+        # to match"): schema for structured Extract, sourceText for Text inputs,
+        # question only for Document Q&A.
+        operation = str(config.get("operation") or "Extract (with AI)")
+        input_type = str(config.get("inputType") or "File / attachment")
+        if operation != "Extract (with AI)":
             inactive.add("schema")
-        elif operation == "Summarize":
-            inactive |= {"schema", "labels"}
+        if operation != "Document Q&A":
+            inactive.add("question")
+        if input_type != "Text":
+            inactive.add("sourceText")
 
     if type_id == "flow-control.wait" and str(config.get("mode") or "For a time") == "For a time":
         inactive |= {"notifyEmail", "approvalMessage", "approvalFields"}
@@ -866,8 +916,8 @@ def _apply_outlook_pdf_excel_config(node_type_id: str, config: dict[str, Any]) -
             "additionalProperties": False,
         }
         config.update({
-            "inputType": "File",
-            "operation": "Extract",
+            "inputType": "File / attachment",
+            "operation": "Extract (with AI)",
             "schema": json.dumps(schema, ensure_ascii=False, indent=2),
             "instruction": (
                 "Read the attached PDF and extract its meaningful information. "

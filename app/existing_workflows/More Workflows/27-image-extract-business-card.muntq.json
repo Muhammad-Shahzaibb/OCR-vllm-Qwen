@@ -1,0 +1,225 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T12:27:15.425Z",
+  "name": "Image - Extract business card",
+  "nodes": [
+    {
+      "key": "card-webhook",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Receives a multipart image upload.",
+      "name": "Business card image webhook",
+      "config": {
+        "method": "POST",
+        "options": [],
+        "rawBody": false,
+        "ignoreBots": true,
+        "acceptFiles": true,
+        "ipAllowlist": "",
+        "responseCode": "202 Accepted",
+        "requireHeaders": []
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-card",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Extracts the four business-card fields.",
+      "name": "Extract business card",
+      "config": {
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"name\": { \"type\": \"string\" },\n    \"job_title\": { \"type\": \"string\" },\n    \"phone_number\": { \"type\": \"string\" },\n    \"email_address\": { \"type\": \"string\" }\n  },\n  \"required\": [\"name\", \"job_title\", \"phone_number\", \"email_address\"]\n}",
+        "onError": "Stop scenario",
+        "inputType": "Image",
+        "operation": "Extract (with AI)",
+        "instruction": "Extract name, job title, phone number and email address. Return an empty string for any field that is not visible.",
+        "attachmentKey": "Image",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "missing-field-if",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Routes cards with any empty field to follow-up.",
+      "name": "Any field missing?",
+      "config": {
+        "onError": "Stop scenario",
+        "conditions": [
+          {
+            "rules": [
+              {
+                "left": "{{node:extract-card/Intelligence.Result.name}}",
+                "right": "",
+                "operator": "is empty"
+              }
+            ],
+            "combinator": "AND"
+          },
+          {
+            "rules": [
+              {
+                "left": "{{node:extract-card/Intelligence.Result.job_title}}",
+                "right": "",
+                "operator": "is empty"
+              }
+            ],
+            "combinator": "AND"
+          },
+          {
+            "rules": [
+              {
+                "left": "{{node:extract-card/Intelligence.Result.phone_number}}",
+                "right": "",
+                "operator": "is empty"
+              }
+            ],
+            "combinator": "AND"
+          },
+          {
+            "rules": [
+              {
+                "left": "{{node:extract-card/Intelligence.Result.email_address}}",
+                "right": "",
+                "operator": "is empty"
+              }
+            ],
+            "combinator": "AND"
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "complete-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "false",
+      "note": "Writes complete cards without a flag.",
+      "name": "Add complete card",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Name",
+            "{{node:extract-card/Intelligence.Result.name}}"
+          ],
+          [
+            "Job Title",
+            "{{node:extract-card/Intelligence.Result.job_title}}"
+          ],
+          [
+            "Phone",
+            "{{node:extract-card/Intelligence.Result.phone_number}}"
+          ],
+          [
+            "Email",
+            "{{node:extract-card/Intelligence.Result.email_address}}"
+          ],
+          [
+            "Status",
+            "COMPLETE"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Business Cards",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "follow-up-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": -80,
+      "laneKey": "true",
+      "note": "Writes incomplete cards with a follow-up flag.",
+      "name": "Add incomplete card",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Name",
+            "{{node:extract-card/Intelligence.Result.name}}"
+          ],
+          [
+            "Job Title",
+            "{{node:extract-card/Intelligence.Result.job_title}}"
+          ],
+          [
+            "Phone",
+            "{{node:extract-card/Intelligence.Result.phone_number}}"
+          ],
+          [
+            "Email",
+            "{{node:extract-card/Intelligence.Result.email_address}}"
+          ],
+          [
+            "Status",
+            "NEEDS FOLLOW-UP"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Business Cards",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "card-webhook",
+      "to": "extract-card",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-card",
+      "to": "missing-field-if",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "missing-field-if",
+      "to": "follow-up-sheet",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "missing-field-if",
+      "to": "complete-sheet",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

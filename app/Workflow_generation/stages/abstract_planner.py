@@ -148,6 +148,13 @@ def repair_abstract_plan(
                     f"Step {step.id}: {attr} pointed at an unknown step and was "
                     "cleared (terminal branch)."
                 )
+        for branch in step.branches:
+            if branch.next is not None and branch.next not in ids:
+                branch.next = None
+                issues.append(
+                    f"Step {step.id}: route '{branch.label}' pointed at an unknown "
+                    "step and was cleared (terminal branch)."
+                )
 
     # exactly one trigger, first
     triggers = [s for s in plan.steps if s.kind == "trigger"]
@@ -170,15 +177,30 @@ def repair_abstract_plan(
         removed = _break_cycles(plan)
         issues.extend(removed)
 
-    # condition steps need both branch targets present or explicitly terminal
+    # condition steps need at least one branch target present (or explicitly
+    # terminal routes on a router); a condition that exits nowhere cannot be
+    # resolved, so it degrades to an action rather than picking a branch node.
     for step in plan.steps:
-        if step.kind == "condition" and step.on_true is None and step.on_false is None:
-            # a condition with no branches at all cannot be resolved — degrade
-            # it to an action so the resolver does not pick a branch node for it.
+        if step.kind != "condition":
+            continue
+        has_branch = step.on_true is not None or step.on_false is not None
+        has_route = any(b.next is not None for b in step.branches)
+        if not has_branch and not has_route:
             step.kind = "action"
             issues.append(
                 f"Condition step {step.id} had no branch targets; treated as an action."
             )
+            continue
+        # unique, non-empty route labels (the resolver also enforces this)
+        seen: set[str] = set()
+        for idx, branch in enumerate(step.branches):
+            label = (branch.label or "").strip() or f"Route {idx + 1}"
+            base, n = label, 1
+            while label in seen:
+                n += 1
+                label = f"{base}-{n}"
+            branch.label = label
+            seen.add(label)
 
     # every explicit requirement should be referenced by at least one step
     referenced: set[str] = set()

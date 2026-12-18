@@ -1,0 +1,166 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T12:09:43.911Z",
+  "name": "Text - Summarize Gmail digest",
+  "nodes": [
+    {
+      "key": "daily-nine",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Runs every day at 9 AM.",
+      "name": "Every morning at 9",
+      "config": {
+        "cron": "0 9 * * *",
+        "onError": "Stop scenario",
+        "pollHour": "0",
+        "pollMode": "Every Day",
+        "pollMinute": "1",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "fetch-email",
+      "nodeTypeId": "gmail.get-email",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Fetches the newest unread email.",
+      "name": "Fetch newest unread email",
+      "config": {
+        "limit": "1",
+        "labels": "",
+        "search": "",
+        "sender": "",
+        "target": "Search",
+        "onError": "Stop scenario",
+        "subject": "",
+        "messageId": "",
+        "returnAll": false,
+        "readStatus": "Unread emails only",
+        "hasAttachment": false,
+        "receivedAfter": "",
+        "receivedBefore": "",
+        "includeSpamTrash": false,
+        "downloadAttachments": false
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "summarize-email",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Summarizes the email in exactly three sentences.",
+      "name": "Summarize email",
+      "config": {
+        "style": "Summarize the text in exactly three sentences. Preserve important facts and names.",
+        "onError": "Stop scenario",
+        "inputType": "Text",
+        "operation": "Rewrite (with AI)",
+        "sourceText": "{{node:fetch-email/Message.Body}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "reply-email",
+      "nodeTypeId": "gmail.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Current Gmail send node creates a new message, not an in-thread reply.",
+      "name": "Send summary email",
+      "config": {
+        "cc": "",
+        "to": "{{node:fetch-email/Message.From}}",
+        "bcc": "",
+        "message": "{{node:summarize-email/Intelligence.Result}}",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Re: {{node:fetch-email/Message.Subject}}",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "digest-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Appends date and summary to the running digest.",
+      "name": "Append digest row",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Date",
+            "{{node:daily-nine/Schedule.RunAt}}"
+          ],
+          [
+            "Summary",
+            "{{node:summarize-email/Intelligence.Result}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Digest",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "daily-nine",
+      "to": "fetch-email",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "fetch-email",
+      "to": "summarize-email",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "summarize-email",
+      "to": "reply-email",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "reply-email",
+      "to": "digest-sheet",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

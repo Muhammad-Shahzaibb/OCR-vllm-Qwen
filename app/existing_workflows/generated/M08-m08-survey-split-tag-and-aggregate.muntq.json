@@ -1,0 +1,121 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:20:20.889Z",
+  "name": "PROMPT_SUITE M08 — M08 — Survey Split, Tag, and Aggregate",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "survey-form-submitted",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a survey form is submitted",
+      "config": {
+        "title": "Survey Form",
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "split-ratings-array-individual",
+      "nodeTypeId": "transform.split-out",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Split the ratings array into individual items",
+      "config": {
+        "field": "ratings",
+        "include": "Only the element"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "tag-comment-muntq-ai",
+      "nodeTypeId": "transform.edit-fields",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Tag each comment using MUNTQ AI",
+      "config": {
+        "keep": "Keep all input fields"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "aggregate-items-average-rating",
+      "nodeTypeId": "transform.aggregate",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Aggregate items into the average rating per question",
+      "config": {
+        "mode": "One field",
+        "into": "Items",
+        "field": "average"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "save-one-row-question",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Save one row per question to Google Sheets",
+      "config": {
+        "headers": "Yes",
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "survey-form-submitted",
+      "to": "split-ratings-array-individual",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "split-ratings-array-individual",
+      "to": "tag-comment-muntq-ai",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "tag-comment-muntq-ai",
+      "to": "aggregate-items-average-rating",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "aggregate-items-average-rating",
+      "to": "save-one-row-question",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

@@ -1,0 +1,193 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:15:08.549Z",
+  "name": "PROMPT_SUITE M02 — M02 — Hourly Survey Batch Loop",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "hourly-schedule",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow on an hourly schedule",
+      "config": {
+        "pollMode": "Every Hour",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 * * * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-new-survey-responses",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve new survey responses from Google Sheets",
+      "config": {
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100",
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "process-responses-batches-50",
+      "nodeTypeId": "flow-control.loop",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Process responses in batches of 50",
+      "config": {
+        "carry": "A list of items",
+        "batchSize": "50"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "summarize-comments-current-batch",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Summarize the comments in the current batch using MUNTQ AI",
+      "config": {
+        "inputType": "Text",
+        "operation": "Summarize (with AI)",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:process-responses-batches-50/Loop.Items}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-one-summary-row",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Add one summary row to the feedback workbook",
+      "config": {
+        "headers": "Yes",
+        "values": [
+          [
+            "Summary",
+            "{{node:summarize-comments-current-batch/Intelligence.Result}}"
+          ]
+        ],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "score-less-3",
+      "nodeTypeId": "flow-control.if",
+      "position": 5,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "score less_than 3",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:process-responses-batches-50/Loop.Items}}",
+                "operator": "contains",
+                "right": "score < 3"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "email-support-lead-about",
+      "nodeTypeId": "outlook.send-message",
+      "position": 6,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Email the support lead about the low scores",
+      "config": {
+        "subject": "Low survey scores detected",
+        "message": "Please review the recent survey responses with low scores.",
+        "emailType": "HTML",
+        "saveAsDraft": false,
+        "to": ""
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "hourly-schedule",
+      "to": "retrieve-new-survey-responses",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-new-survey-responses",
+      "to": "process-responses-batches-50",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "process-responses-batches-50",
+      "to": "summarize-comments-current-batch",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "process-responses-batches-50",
+      "to": "score-less-3",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "summarize-comments-current-batch",
+      "to": "add-one-summary-row",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "score-less-3",
+      "to": "email-support-lead-about",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

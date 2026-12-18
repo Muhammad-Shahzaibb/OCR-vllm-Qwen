@@ -1,0 +1,172 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:38:26.711Z",
+  "name": "PROMPT_SUITE D06 — D06 — Monthly Support Report",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "monthly-schedule-end-month",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow on a monthly schedule at the end of the month",
+      "config": {
+        "pollMode": "Every Month",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "28",
+        "cron": "0 9 28 * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-completed-support-records",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve completed support records from the source Google Sheet",
+      "config": {
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100",
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "calculate-total-number-cases",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Calculate the total number of cases and average resolution time from the retrieved records",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const data = $input.all();\nlet totalCases = 0;\nlet totalResolutionTime = 0;\n\nfor (const item of data) {\n  totalCases++;\n  const resolutionTime = Number(item.json.resolutionTime ?? item.json.resolution_time ?? 0);\n  totalResolutionTime += resolutionTime;\n}\n\nconst avgResolutionTime = totalCases > 0 ? totalResolutionTime / totalCases : 0;\n\nreturn [{\n  json: {\n    totalCases: totalCases,\n    avgResolutionTime: avgResolutionTime\n  }\n}];"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "create-new-google-spreadsheet",
+      "nodeTypeId": "google-sheets.create-spreadsheet",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Create a new Google Spreadsheet to hold the report results",
+      "config": {
+        "title": "Monthly Support Report"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "add-calculated-metrics-new",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Add the calculated metrics to the new spreadsheet",
+      "config": {
+        "spreadsheetId": "{{node:create-new-google-spreadsheet/Spreadsheet.Id}}",
+        "sheetName": "{{node:create-new-google-spreadsheet/Spreadsheet.FirstSheet}}",
+        "headers": "Yes",
+        "values": [
+          [
+            "Metric",
+            "Value"
+          ],
+          [
+            "Total Cases",
+            "{{node:calculate-total-number-cases/totalCases}}"
+          ],
+          [
+            "Average Resolution Time",
+            "{{node:calculate-total-number-cases/avgResolutionTime}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "email-report-support-manager",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Email the report to the support manager with the new spreadsheet link or attachment",
+      "config": {
+        "subject": "Monthly Support Report",
+        "emailType": "Text",
+        "message": "Please find the link to the monthly support report below:\n\n{{node:create-new-google-spreadsheet/Spreadsheet.Url}}",
+        "to": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "monthly-schedule-end-month",
+      "to": "retrieve-completed-support-records",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-completed-support-records",
+      "to": "calculate-total-number-cases",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "calculate-total-number-cases",
+      "to": "create-new-google-spreadsheet",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "calculate-total-number-cases",
+      "to": "add-calculated-metrics-new",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "create-new-google-spreadsheet",
+      "to": "add-calculated-metrics-new",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "add-calculated-metrics-new",
+      "to": "email-report-support-manager",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

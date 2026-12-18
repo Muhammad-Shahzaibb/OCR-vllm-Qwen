@@ -1,0 +1,196 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T11:00:23.696Z",
+  "name": "PROMPT_SUITE D05 — D05 — Support Email Classification",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-email-received-outlook",
+      "nodeTypeId": "outlook.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a new email is received in Outlook.",
+      "config": {
+        "pollMode": "Every Minute",
+        "folder": [
+          "Inbox"
+        ],
+        "readStatus": "Unread emails only",
+        "hasAttachment": false,
+        "markAsRead": false,
+        "pollMinute": "0",
+        "pollHour": "9",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "classify-email-technical-billing",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Classify the email as Technical, Billing, or General Inquiry using MUNTQ.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Classify file (with AI)",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:new-email-received-outlook/Message.Subject}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "route-flow-based-email",
+      "nodeTypeId": "flow-control.router",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Route the flow based on the email classification result.",
+      "config": {
+        "routes": [
+          {
+            "label": "Technical",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:classify-email-technical-billing/Intelligence.Result.label}}",
+                    "operator": "is equal to",
+                    "right": "Technical"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Billing",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:classify-email-technical-billing/Intelligence.Result.label}}",
+                    "operator": "is equal to",
+                    "right": "Billing"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "General Inquiry",
+            "conditions": []
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-notification-technical-team",
+      "nodeTypeId": "outlook.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "Technical",
+      "note": null,
+      "name": "Send a notification to the technical team.",
+      "config": {
+        "to": "",
+        "subject": "New Technical Inquiry",
+        "message": "A new technical inquiry has been received.",
+        "emailType": "HTML",
+        "saveAsDraft": false
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "send-notification-finance-team",
+      "nodeTypeId": "outlook.send-message",
+      "position": 4,
+      "x": 1100,
+      "y": 520,
+      "laneKey": "Billing",
+      "note": null,
+      "name": "Send a notification to the finance team.",
+      "config": {
+        "to": "",
+        "subject": "New Billing Inquiry",
+        "message": "A new billing inquiry has been received.",
+        "emailType": "HTML",
+        "saveAsDraft": false
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "reply-customer-confirming-receipt",
+      "nodeTypeId": "outlook.reply-email",
+      "position": 5,
+      "x": 1100,
+      "y": 720,
+      "laneKey": "General Inquiry",
+      "note": null,
+      "name": "Reply to the customer confirming receipt.",
+      "config": {
+        "body": "Thanks for your message — we have received it and will follow up shortly.",
+        "replyToSenderOnly": true,
+        "emailType": "HTML",
+        "saveAsDraft": false,
+        "messageId": "{{node:new-email-received-outlook/Message.Id}}"
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-email-received-outlook",
+      "to": "classify-email-technical-billing",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-email-technical-billing",
+      "to": "route-flow-based-email",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "route-flow-based-email",
+      "to": "send-notification-technical-team",
+      "kind": "ROUTE",
+      "routeLabel": "Technical",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "route-flow-based-email",
+      "to": "send-notification-finance-team",
+      "kind": "ROUTE",
+      "routeLabel": "Billing",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "route-flow-based-email",
+      "to": "reply-customer-confirming-receipt",
+      "kind": "ROUTE",
+      "routeLabel": "General Inquiry",
+      "routeOrder": 2,
+      "conditions": null
+    }
+  ]
+}

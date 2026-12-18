@@ -268,8 +268,8 @@ def validate_workflow(
         if not isinstance(dst, str) or dst not in by_key:
             err("DANGLING_EDGE", f"Edge {idx} references unknown target '{dst}'.", edge=where)
             continue
-        if kind not in ("MAIN", "ROUTE"):
-            err("INVALID_EDGE_KIND", f"Edge {where}: kind must be MAIN or ROUTE (got '{kind}').",
+        if kind not in ("MAIN", "ROUTE", "ERROR"):
+            err("INVALID_EDGE_KIND", f"Edge {where}: kind must be MAIN, ROUTE or ERROR (got '{kind}').",
                 edge=where)
             continue
         marker = (src, dst, f"{kind}:{label}")
@@ -280,16 +280,7 @@ def validate_workflow(
 
         src_node = by_key[src]
         src_entry = catalog.get(str(src_node.get("nodeTypeId"))) or {}
-        if kind == "MAIN":
-            if label not in (None, ""):
-                warn(
-                    "ROUTE_FIELDS_ON_MAIN",
-                    f"Main edge {where} carries routeLabel '{label}'.",
-                    edge=where,
-                )
-            adjacency[src].append(dst)
-            incoming[dst].append(src)
-        else:
+        if kind == "ROUTE":
             if not isinstance(label, str) or not label:
                 err("MISSING_ROUTE_LABEL", f"Route edge {where} has no routeLabel.", edge=where)
             elif not src_entry.get("branching"):
@@ -313,6 +304,18 @@ def validate_workflow(
             if not isinstance(order, int):
                 err("MISSING_ROUTE_ORDER", f"Route edge {where} has no integer routeOrder.",
                     edge=where)
+            adjacency[src].append(dst)
+            incoming[dst].append(src)
+        else:
+            # MAIN and ERROR edges both carry data: an error handler receives
+            # the failing item, so it must count as downstream for reachability
+            # and reference-upstream checks.
+            if kind == "MAIN" and label not in (None, ""):
+                warn(
+                    "ROUTE_FIELDS_ON_MAIN",
+                    f"Main edge {where} carries routeLabel '{label}'.",
+                    edge=where,
+                )
             adjacency[src].append(dst)
             incoming[dst].append(src)
 
@@ -341,10 +344,44 @@ def validate_workflow(
                 node_key=src,
             )
         entry = catalog.get(str(by_key[src].get("nodeTypeId"))) or {}
-        labels = catalog.branching_labels(str(by_key[src].get("nodeTypeId"))) or (
-            settings.router_labels if entry.get("branching") else []
-        )
+        branching = entry.get("branching") if isinstance(entry.get("branching"), dict) else {}
         present = {e.get("routeLabel") for e in group}
+        if branching.get("routing") == "conditions-per-route":
+            # A router declares no routeLabels: its labels live in the plan's
+            # ``routes`` config (Gold/Silver/Manual …), so there is no fixed
+            # set of expected labels to warn about — but the ROUTE edges and
+            # the config must agree, or the runtime routes into a label that
+            # no route object defines.
+            labels = catalog.branching_labels(str(by_key[src].get("nodeTypeId"))) or []
+            config_routes = (by_key[src].get("config") or {}).get("routes")
+            if isinstance(config_routes, list) and config_routes:
+                config_labels = {
+                    r.get("label")
+                    for r in config_routes
+                    if isinstance(r, dict) and r.get("label")
+                }
+                for edge_label in sorted(
+                    lbl for lbl in present if isinstance(lbl, str) and lbl
+                ):
+                    if edge_label not in config_labels:
+                        err(
+                            "INVALID_ROUTE_LABEL",
+                            f"Node '{src}': ROUTE edge label '{edge_label}' has no "
+                            f"matching entry in its 'routes' config "
+                            f"(config labels: {sorted(config_labels)}).",
+                            node_key=src,
+                        )
+                for cfg_label in sorted(config_labels - {e for e in present if isinstance(e, str)}):
+                    warn(
+                        "MISSING_ROUTE",
+                        f"Node '{src}': routes config defines '{cfg_label}' but no "
+                        "ROUTE edge carries it — that route never runs.",
+                        node_key=src,
+                    )
+        else:
+            labels = catalog.branching_labels(str(by_key[src].get("nodeTypeId"))) or (
+                settings.router_labels if entry.get("branching") else []
+            )
         for expected in labels:
             if expected not in present:
                 # A declared label with *some* sibling edge connected is a
@@ -506,12 +543,51 @@ def validate_workflow(
 
         # branch/route rules must exist and be evaluable at runtime
         for spec in entry.get("inputs") or []:
-            if not isinstance(spec, dict) or spec.get("kind") != "conditions":
+            if not isinstance(spec, dict) or spec.get("kind") not in ("conditions", "routerRules"):
                 continue
             cfg_key = spec.get("key")
             if not cfg_key:
                 continue
-            problem, message, severity = _conditions_problem(config.get(cfg_key))
+            raw = config.get(cfg_key)
+            if spec.get("kind") == "routerRules":
+                # A router with no routes (or a non-array) never branches.
+                if not isinstance(raw, list) or not raw:
+                    err(
+                        "EMPTY_CONDITIONS",
+                        f"Node '{key}' ({type_id}): declares routes but configures none — "
+                        "the router would never route.",
+                        node_key=key,
+                        path=cfg_key,
+                    )
+                    continue
+                # Per-route groups: an empty conditions list is a legitimate
+                # catch-all route; a populated one must be evaluable.
+                for route in raw:
+                    if not isinstance(route, dict):
+                        continue
+                    groups = route.get("conditions") or []
+                    if not groups:
+                        continue
+                    problem, message, severity = _conditions_problem(groups)
+                    if problem is None:
+                        continue
+                    label = route.get("label") or "?"
+                    if severity == "error":
+                        err(
+                            problem,
+                            f"Node '{key}' ({type_id}) route '{label}': {message}",
+                            node_key=key,
+                            path=cfg_key,
+                        )
+                    else:
+                        warn(
+                            problem,
+                            f"Node '{key}' ({type_id}) route '{label}': {message}",
+                            node_key=key,
+                            path=cfg_key,
+                        )
+                continue
+            problem, message, severity = _conditions_problem(raw)
             if problem is None:
                 continue
             if severity == "error":
@@ -662,6 +738,24 @@ def _value_problems(spec: dict[str, Any], value: Any) -> list[tuple[str, str]]:
             not isinstance(g, dict) or not isinstance(g.get("rules"), list) for g in value
         ):
             problems.append(("INVALID_VALUE_TYPE", f"'{key}' must be an array of condition groups."))
+    elif kind == "routerRules":
+        # Reference exports: [{"label": "Gold", "conditions": [{...}]}] —
+        # conditions may be [] for a catch-all route, but the envelope must be
+        # well-formed and every label present (it mirrors the ROUTE edge).
+        if not isinstance(value, list) or any(
+            not isinstance(r, dict)
+            or not r.get("label")
+            or ("conditions" in r and not isinstance(r.get("conditions"), list))
+            or any(
+                not isinstance(g, dict) or not isinstance(g.get("rules"), list)
+                for g in (r.get("conditions") or [])
+            )
+            for r in value
+        ):
+            problems.append(
+                ("INVALID_VALUE_TYPE",
+                 f"'{key}' must be an array of {{label, conditions}} route objects.")
+            )
     elif kind == "formFields":
         if not isinstance(value, list) or any(
             not isinstance(f, dict) or not f.get("label") for f in value

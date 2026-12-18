@@ -1,0 +1,164 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:15:05.699Z",
+  "name": "PROMPT_SUITE D02 — D02 — Daily Sales Target Report",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "weekday-8-am",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow every weekday at 8 AM",
+      "config": {
+        "pollMode": "Custom (Cron)",
+        "pollHour": "8",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 8 * * 1-5"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-latest-sales-records",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve the latest sales records from Google Sheets",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "returnRows": "Last rows",
+        "limit": "100"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "calculate-total-sales-amount",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Calculate the total sales amount from the retrieved records",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "let total = 0;\nfor (const item of $input.all()) {\n  const amount = Number(item.json.amount ?? item.json.total ?? 0);\n  total += amount;\n}\nreturn [{ json: { totalSalesAmount: total } }];"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "total-sales-amount-greater",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "total_sales_amount greater_than 100000",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:calculate-total-sales-amount/TotalSalesAmount}}",
+                "operator": "greater_than",
+                "right": "100000"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-email-sales-manager",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send an email to the sales manager stating the target was achieved",
+      "config": {
+        "to": "",
+        "subject": "Sales Target Achieved",
+        "emailType": "Text",
+        "message": "The sales target of 100,000 has been achieved. Total sales amount: {{node:calculate-total-sales-amount/totalSalesAmount}}",
+        "options": []
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "send-email-sales-manager-2",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Send an email to the sales manager reporting the actual sales amount and shortfall",
+      "config": {
+        "to": "",
+        "subject": "Sales Target Not Met",
+        "emailType": "Text",
+        "message": "The sales target of 100,000 was not met. Actual sales amount: {{node:calculate-total-sales-amount/totalSalesAmount}}. Shortfall: {{node:calculate-total-sales-amount/shortfall}}",
+        "options": []
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "weekday-8-am",
+      "to": "retrieve-latest-sales-records",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-latest-sales-records",
+      "to": "calculate-total-sales-amount",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "calculate-total-sales-amount",
+      "to": "total-sales-amount-greater",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "total-sales-amount-greater",
+      "to": "send-email-sales-manager",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "total-sales-amount-greater",
+      "to": "send-email-sales-manager-2",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

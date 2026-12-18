@@ -1,0 +1,285 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:57:12.482Z",
+  "name": "PROMPT_SUITE M18 — M18 — Lead Score Router with Merge",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "lead-form-submitted",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a lead form is submitted",
+      "config": {
+        "title": "Lead Form",
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "score-lead-0-100",
+      "nodeTypeId": "gmail.send-message",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Score the lead from 0 to 100 using MUNTQ",
+      "config": {
+        "to": "",
+        "subject": "MUNTQ Scoring",
+        "emailType": "Text",
+        "message": "Please score this lead from 0 to 100 using MUNTQ."
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "route-lead-based-muntq",
+      "nodeTypeId": "flow-control.router",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Route the lead based on the MUNTQ score into three branches",
+      "config": {
+        "routes": [
+          {
+            "label": "High Score",
+            "conditions": []
+          },
+          {
+            "label": "Mid Score",
+            "conditions": []
+          },
+          {
+            "label": "Low Score",
+            "conditions": []
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-email-sales",
+      "nodeTypeId": "gmail.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "High Score",
+      "note": null,
+      "name": "Send an email to sales",
+      "config": {
+        "to": "",
+        "subject": "New Hot Lead",
+        "emailType": "Text",
+        "message": "A new hot lead has been submitted."
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "merge-three-routes",
+      "nodeTypeId": "flow-control.join",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Merge the three routes",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "log-run-summary",
+      "nodeTypeId": "code.run-code",
+      "position": 5,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Log the run summary",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-lead-hot-leads",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 6,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Add the lead to the hot-leads sheet",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Hot Leads",
+        "headers": "Yes"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "send-welcome-email",
+      "nodeTypeId": "gmail.send-message",
+      "position": 7,
+      "x": 1100,
+      "y": 520,
+      "laneKey": "Mid Score",
+      "note": null,
+      "name": "Send a welcome email",
+      "config": {
+        "to": "",
+        "subject": "Welcome",
+        "emailType": "Text",
+        "message": "Thank you for your interest. We will be in touch soon."
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "add-lead-nurture-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 8,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Add the lead to the nurture sheet",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Nurture",
+        "headers": "Yes"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "add-lead-cold-leads",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 9,
+      "x": 1100,
+      "y": 720,
+      "laneKey": "Low Score",
+      "note": null,
+      "name": "Add the lead to the cold-leads sheet",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Cold Leads",
+        "headers": "Yes"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "lead-form-submitted",
+      "to": "score-lead-0-100",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "score-lead-0-100",
+      "to": "route-lead-based-muntq",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "score-lead-0-100",
+      "to": "add-lead-hot-leads",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "score-lead-0-100",
+      "to": "add-lead-nurture-sheet",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "route-lead-based-muntq",
+      "to": "send-email-sales",
+      "kind": "ROUTE",
+      "routeLabel": "High Score",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "route-lead-based-muntq",
+      "to": "send-welcome-email",
+      "kind": "ROUTE",
+      "routeLabel": "Mid Score",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "route-lead-based-muntq",
+      "to": "add-lead-cold-leads",
+      "kind": "ROUTE",
+      "routeLabel": "Low Score",
+      "routeOrder": 2,
+      "conditions": null
+    },
+    {
+      "from": "send-email-sales",
+      "to": "merge-three-routes",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "merge-three-routes",
+      "to": "log-run-summary",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "add-lead-hot-leads",
+      "to": "merge-three-routes",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "send-welcome-email",
+      "to": "merge-three-routes",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "add-lead-nurture-sheet",
+      "to": "merge-three-routes",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "add-lead-cold-leads",
+      "to": "merge-three-routes",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

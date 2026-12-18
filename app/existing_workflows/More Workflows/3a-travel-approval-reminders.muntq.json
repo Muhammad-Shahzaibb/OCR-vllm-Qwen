@@ -1,0 +1,130 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Travel Approval Reminder Checker",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "reminder-schedule",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Check pending approvals hourly",
+      "config": {
+        "pollMode": "Every Hour",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 * * * *"
+      }
+    },
+    {
+      "key": "read-pending-travel",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Read approval tracker",
+      "note": "Use the same tracker spreadsheet as the travel approval workflow.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Travel Approvals",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "0",
+        "returnRows": "First rows"
+      }
+    },
+    {
+      "key": "find-reminders-due",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Select pending requests older than two days",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1000;\nreturn $input.all().filter((item) => {\n  const row = item.json.Sheet_Data ?? {};\n  const created = Date.parse(String(row.CreatedAt ?? ''));\n  return String(row.Status ?? '').toLowerCase() === 'pending'\n    && String(row.ReminderSent ?? '').toLowerCase() !== 'yes'\n    && Number.isFinite(created)\n    && created <= cutoff;\n});"
+      }
+    },
+    {
+      "key": "send-travel-reminder",
+      "nodeTypeId": "gmail.send-message",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Remind the approver",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "{{node:find-reminders-due/Sheet_Data.ApproverEmail}}",
+        "subject": "Reminder: travel approval is pending",
+        "emailType": "Text",
+        "message": "A travel request from {{node:find-reminders-due/Sheet_Data.Requester}} for {{node:find-reminders-due/Sheet_Data.Destination}} has been pending for at least two days.",
+        "options": [],
+        "attachmentFields": ""
+      }
+    },
+    {
+      "key": "mark-travel-reminder-sent",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 4,
+      "x": 1360,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Prevent duplicate reminders",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Travel Approvals",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "rowNumber": "{{node:find-reminders-due/Row_Number}}",
+        "values": [
+          [
+            "Reminder Sent",
+            "Yes"
+          ]
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "reminder-schedule",
+      "to": "read-pending-travel",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "read-pending-travel",
+      "to": "find-reminders-due",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "find-reminders-due",
+      "to": "send-travel-reminder",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "send-travel-reminder",
+      "to": "mark-travel-reminder-sent",
+      "kind": "MAIN",
+      "conditions": null
+    }
+  ]
+}

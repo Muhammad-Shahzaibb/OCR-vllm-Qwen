@@ -209,10 +209,17 @@ def _execution_order(nodes: list[PlanNode]) -> list[PlanNode]:
 
 
 def _assign_keys(order: list[PlanNode], issues: list[str]) -> dict[str, str]:
+    """Export keys: short semantic kebab-slugs (``extract-po``, ``add-row``).
+
+    The shipped examples name nodes after *what they do* in ≤ 4 significant
+    words — never a truncated sentence.  ``_key_base`` prunes filler words
+    from the display name to match that convention; collisions still get the
+    deterministic ``-2``/``-3`` suffix.
+    """
     used: set[str] = set()
     mapping: dict[str, str] = {}
     for plan_node in order:
-        base = _slug(plan_node.name) or _slug(plan_node.node_type_id.split(".")[-1]) or "step"
+        base = _key_base(plan_node.name, plan_node.node_type_id)
         key, n = base, 1
         while key in used:
             n += 1
@@ -224,11 +231,48 @@ def _assign_keys(order: list[PlanNode], issues: list[str]) -> dict[str, str]:
     return mapping
 
 
-def _slug(text: str | None) -> str:
+#: Words that never carry a key's meaning: articles, prepositions, conjunctions
+#: and auxiliaries.  "Send the sales manager an email saying the target was
+#: achieved" → ``send-sales-manager-email`` (first four significant words).
+_KEY_STOP = frozenset({
+    "a", "an", "the", "to", "of", "for", "with", "and", "or", "in", "on", "at",
+    "from", "by", "as", "into", "per", "via", "is", "are", "be", "was", "were",
+    "it", "its", "this", "that", "these", "those", "when", "whenever", "where",
+    "if", "then", "else", "so", "than", "because", "while", "until", "after",
+    "before", "during", "each", "every", "all", "any", "some", "not", "no",
+    "use", "using", "will", "shall", "should", "must", "may", "can", "do",
+    "does", "did", "have", "has", "had", "you", "your", "our", "their", "them",
+    "they", "please", "just", "also", "only", "even", "such", "due",
+})
+
+#: Filler that *opens* a name but names nothing ("Start the workflow when a
+#: new email arrives …").  Stripped only at the head so "run-code"-style
+#: middles keep their verb.
+_KEY_HEAD_FILLER = frozenset({"start", "begin", "trigger", "make", "ensure", "workflow"})
+
+#: Significant words kept in a key — matches the examples' typical length.
+_KEY_MAX_WORDS = 4
+
+
+def _key_base(name: str | None, node_type_id: str) -> str:
+    tokens = [t for t in _slug(name, limit=96).split("-") if t and (len(t) > 1 or t.isdigit())]
+    kept = [t for t in tokens if t not in _KEY_STOP]
+    while kept and kept[0] in _KEY_HEAD_FILLER:
+        kept.pop(0)
+    if not kept:
+        kept = [t for t in tokens if t not in _KEY_HEAD_FILLER] or tokens
+    kept = kept[:_KEY_MAX_WORDS]
+    base = "-".join(kept)
+    if not base:
+        base = _slug(node_type_id.split(".")[-1])
+    return base or "step"
+
+
+def _slug(text: str | None, limit: int = 48) -> str:
     if not text:
         return ""
     out = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
-    return out[:48]
+    return out[:limit]
 
 
 # --------------------------------------------------------------------------- #

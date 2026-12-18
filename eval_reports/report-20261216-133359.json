@@ -1,0 +1,259 @@
+{
+  "generated_at": "2026-12-16T13:33:59+00:00",
+  "aggregate": {
+    "prompts": 3,
+    "scored": 3,
+    "mean_f1": 0.7579,
+    "exact_rate": 0.0,
+    "trigger_rate": 1.0,
+    "valid_rate": 0.0,
+    "mean_nodes": 6.33
+  },
+  "results": [
+    {
+      "id": "M01",
+      "title": "M01 — Priority Order Router with Parallel Fulfillment",
+      "prompt": "Whenever a new order is received through a webhook, fetch the customer's account tier from the external CRM API using an HTTP request. Use a Router to split the flow three ways on the account tier: gold-tier orders create a record in SAP for expedited processing, silver-tier orders add a row to the Google Sheets order log, and all other orders go for manual approval first. Merge the paths with a Join and send one summary email to the operations team.",
+      "expected": [
+        "webhook.on-request",
+        "http.api-request",
+        "flow-control.router",
+        "sap.create-record",
+        "google-sheets.add-row",
+        "flow-control.approval",
+        "flow-control.join",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 158.9,
+      "status": "draft",
+      "actual": [
+        "webhook.on-request",
+        "http.api-request",
+        "flow-control.router",
+        "sap.system",
+        "flow-control.join",
+        "gmail.send-message",
+        "google-sheets.add-row",
+        "gmail.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s3: route 'Gold' left = '{{node:s2/AccountTier}}' (stated field on pass-through source 's2' (source declares no outputs)).",
+        "resolve: resolve: s3: route 'Silver' left = '{{node:s2/AccountTier}}' (stated field on pass-through source 's2' (source declares no outputs)).",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The webhook payload contains the customer identifier needed to query the CRM",
+        "assumption: The CRM API returns a field named 'account_tier' or similar that can be compared to 'gold' and 'silver'",
+        "assumption: The 'other' branch includes all tiers that are not gold or silver",
+        "assumption: The summary email content is generated from the order data and the processing path taken",
+        "config: assumption: Webhook expects POST requests",
+        "config: assumption: CRM API uses no authentication",
+        "config: assumption: SAP operation is Create record",
+        "config: assumption: Google Sheets has headers enabled",
+        "config: assumption: Emails are sent as plain text"
+      ],
+      "scores": {
+        "precision": 0.75,
+        "recall": 0.75,
+        "f1": 0.75,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "flow-control.approval",
+          "sap.create-record"
+        ],
+        "extra": [
+          "gmail.send-message",
+          "sap.system"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M01-m01-priority-order-router-with-parallel-.muntq.json",
+      "unresolved": [
+        "s1: Webhook URL or trigger configuration",
+        "s2: CRM API endpoint and authentication details",
+        "s4: SAP system connection details",
+        "s5: Google Sheets spreadsheet ID and sheet name",
+        "s8: Operations team email address",
+        "s3: Definition of 'other' tiers (e.g., bronze, basic, unknown)",
+        "CRM API URL for s2",
+        "SAP odataService and entitySet for s4",
+        "SAP record structure and key for s4",
+        "Google Sheets spreadsheetId and sheetName for s5",
+        "Google Sheets row values for s5",
+        "Manual approval email recipient, subject, and message for s6",
+        "Operations team email recipient, subject, and message for s8",
+        "Node 'Fetch the customer's account tier from the external CRM API' (s2) needs a value for 'url'.",
+        "Node 'Create a record in SAP for expedited processing' (s4) needs a value for 'odataService'.",
+        "Node 'Create a record in SAP for expedited processing' (s4) needs a value for 'entitySet'.",
+        "Node 'Create a record in SAP for expedited processing' (s4) needs a value for 'record'.",
+        "Node 'Create a record in SAP for expedited processing' (s4) needs a value for 'recordKey'.",
+        "Node 'Add a row to the Google Sheets order log' (s5) needs a value for 'spreadsheetId'.",
+        "Node 'Add a row to the Google Sheets order log' (s5) needs a value for 'sheetName'.",
+        "Node 'Send the order for manual approval' (s6) needs a value for 'to'.",
+        "Node 'Send the order for manual approval' (s6) needs a value for 'subject'.",
+        "Node 'Send a summary email to the operations team' (s8) needs a value for 'to'.",
+        "Node 'Send a summary email to the operations team' (s8) needs a value for 'subject'."
+      ],
+      "keys": [
+        "new-order-received-webhook",
+        "fetch-customer-account-tier",
+        "route-order-based-account",
+        "create-record-sap-expedited",
+        "merge-three-processing-paths",
+        "send-summary-email-operations",
+        "add-row-google-sheets",
+        "send-order-manual-approval"
+      ],
+      "node_count": 8
+    },
+    {
+      "id": "M10",
+      "title": "M10 — New Weekly Metrics Tab",
+      "prompt": "Every Monday at 9 AM, create a new tab called \"Weekly Metrics\" inside the existing performance spreadsheet, calculate last week's totals with a Code node, and add the totals as a new row in that tab.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.create-sheet",
+        "code.run-code",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 157.6,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "code.run-code",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Create a new tab named 'Weekly Metrics' inside the existing performance spreadsheet' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's2' (Create a new tab named 'Weekly Metrics' in the performance spreadsheet) could not be resolved to an available node — no available node performs the required operation(s) [trigger.schedule] — a branching node cannot serve a plain action step; a join node cannot serve a pl",
+        "resolve: resolve: step 's3' inherited its unresolved dependency from 's1'.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The spreadsheet application is assumed to be Google Sheets given the available capabilities and context of 'tabs' and 'rows'.",
+        "assumption: The 'Code node' refers to the 'Run code' capability in the Code app.",
+        "assumption: The 'Code node' refers to a standard code execution step within the automation platform.",
+        "assumption: The spreadsheet application is assumed to be a standard cloud spreadsheet service (e.g., Google Sheets) given the context of 'tabs' and 'rows'.",
+        "config: assumption: The Code node (s3) outputs an object with keys 'weekStart', 'weekEnd', and 'total'.",
+        "config: assumption: The 'Weekly Metrics' tab is created or exists as specified in the request, though the node type 'add-row' typically appends to an existing sheet.",
+        "correction 1: resolve: resolve: Step 's2' (Create a new tab named 'Weekly Metrics' in the performance spreadsheet) could not be resolved to an available node — no available node performs the required operation(s) [trigger.schedule] — a branching node cannot serve a plain action step; a join node can",
+        "correction 1: resolve: resolve: step 's3' inherited its unresolved dependency from 's1'.",
+        "correction 1: assumption: The Code node (s3) receives input data containing a 'total' field to be summed."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 0.75,
+        "f1": 0.8571,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "google-sheets.create-sheet"
+        ],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M10-m10-new-weekly-metrics-tab.muntq.json",
+      "unresolved": [
+        "s2: The specific ID or URL of the 'existing performance spreadsheet' is missing.",
+        "s3: The specific data source or logic required to calculate 'last week's totals' is missing.",
+        "Step 's2' (Create a new tab named 'Weekly Metrics' in the performance spreadsheet) could not be resolved to an available node — no available node performs the required operation(s) [trigger.schedule] — a branching node cannot serve a plain action step; a join node cannot serve a plain action step. T",
+        "spreadsheetId for the Google Sheets node",
+        "Node 'Append the calculated totals as a new row in the 'Weekly Metrics' tab' (s4) needs a value for 'spreadsheetId'.",
+        "The ID of the existing performance spreadsheet.",
+        "The specific data values to be appended to the 'Weekly Metrics' tab."
+      ],
+      "keys": [
+        "schedule",
+        "calculate-last-week-totals",
+        "append-calculated-totals-new"
+      ],
+      "node_count": 3
+    },
+    {
+      "id": "X22",
+      "title": "X22 — File · Classify",
+      "prompt": "When a PDF attachment arrives in the Outlook inbox, have Muntq AI work out whether it is an invoice, a purchase order or a receipt. Send invoices to the accounts-payable sheet and purchase orders to the procurement sheet, and if the confidence is low, email the label to the account manager for a second look.",
+      "expected": [
+        "outlook.message-received",
+        "muntq.ai-operation",
+        "flow-control.router",
+        "google-sheets.add-row",
+        "google-sheets.add-row",
+        "flow-control.if",
+        "outlook.send-message"
+      ],
+      "elapsed_s": 119.3,
+      "status": "draft",
+      "actual": [
+        "outlook.message-received",
+        "muntq.ai-operation",
+        "muntq.ai-operation",
+        "flow-control.router",
+        "gmail.send-message",
+        "outlook.send-message",
+        "flow-control.if",
+        "outlook.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "Capability described by 'Extract structured fields' (doc-ai.extract-fields) is only available on a node that is doc-ai.extract-fields is not selectable (retired, not implemented under policy 'available_only'); it was not selected.",
+        "resolve: resolve: s4: route 'Invoice' left = '{{node:s3/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: s4: route 'Purchase Order' left = '{{node:s3/Intelligence.Result.label}}' (the Classify result's 'label' (the platform's classify contract)).",
+        "resolve: resolve: s7: condition left = '{{node:s3/Intelligence.Result.confidence}}' (matched 'confidence' in the Classify result (UNKNOWN)).",
+        "resolve: resolve: Route 'Receipt' of s4 is terminal (no successor was specified).",
+        "resolve: resolve: Condition node s7 is missing the 'false' route; it must be connected.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The PDF is the primary document to be classified, not the email body",
+        "assumption: The sheets are Google Sheets, as 'sheet' is a common term for them in automation contexts",
+        "assumption: The classification is a single-label task (one of the three types), not multi-label",
+        "assumption: The 'label' sent to the account manager is the AI's predicted category (e.g., 'invoice')",
+        "assumption: The workflow processes one PDF per email; if multiple PDFs exist, it may need to loop, but the request implies a single attachment"
+      ],
+      "scores": {
+        "precision": 0.625,
+        "recall": 0.7143,
+        "f1": 0.6667,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "google-sheets.add-row",
+          "google-sheets.add-row"
+        ],
+        "extra": [
+          "gmail.send-message",
+          "muntq.ai-operation",
+          "outlook.send-message"
+        ]
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\X22-x22-file-classify.muntq.json",
+      "unresolved": [
+        "s5: The specific ID or URL of the accounts-payable sheet is missing",
+        "s6: The specific ID or URL of the procurement sheet is missing",
+        "s8: The email address of the account manager is missing",
+        "s7: The specific confidence threshold that defines 'low' confidence is missing",
+        "s5, s6: The exact data fields to be sent to the sheets are missing",
+        "Recipient email addresses for s5 (accounts-payable) and s6 (procurement)",
+        "Exact JSON structure of s3 Intelligence.Result for precise router conditions",
+        "Logic for 'low confidence' threshold and routing to account manager (not fully specified in plan steps)",
+        "Node 'Send the document data to the accounts-payable sheet' (s5) needs a value for 'to'.",
+        "Node 'Send the document data to the procurement sheet' (s6) needs a value for 'to'.",
+        "Node 'Email the classification label to the account manager for a second look' (s8) needs a value for 'to'.",
+        "Node 'Email the classification label to the account manager for a second look' (s8) needs a value for 'subject'.",
+        "Node 'Email the classification label to the account manager for a second look' (s8) needs a value for 'message'."
+      ],
+      "keys": [
+        "new-email-arrives-outlook",
+        "extract-pdf-attachment-incoming",
+        "classify-pdf-invoice-purchase",
+        "route-document-based-classification",
+        "send-document-data-accounts",
+        "send-document-data-procurement",
+        "confidence-less-threshold",
+        "email-classification-label-account"
+      ],
+      "node_count": 8
+    }
+  ]
+}

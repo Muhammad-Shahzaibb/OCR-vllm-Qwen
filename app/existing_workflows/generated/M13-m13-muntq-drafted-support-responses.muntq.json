@@ -1,0 +1,209 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:16:37.638Z",
+  "name": "PROMPT_SUITE M13 — M13 — MUNTQ-Drafted Support Responses",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "customer-submits-support-ticket",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a customer submits a support ticket",
+      "config": {
+        "title": "Support Ticket",
+        "intro": "Please describe your issue below.",
+        "fields": [
+          {
+            "label": "Name",
+            "type": "text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Email",
+            "type": "email",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Ticket Text",
+            "type": "textarea",
+            "required": true,
+            "options": []
+          }
+        ],
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "options": [],
+        "customCss": ":root {\n  /* Type */\n  --form-font: var(--font-inter), 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n  --form-title-size: 24px;\n  --form-text-size: 15px;\n  --form-label-size: 13px;\n\n  /* Colour */\n  --form-page-bg: #F8FAFC;\n  --form-card-bg: #FFFFFF;\n  --form-text: #0F172A;\n  --form-muted: #64748B;\n  --form-border: #E2E8F0;\n  --form-focus: #3B82F6;\n  --form-button-bg: #2563EB;\n  --form-button-text: #FFFFFF;\n  --form-required: #DC2626;\n\n  /* Shape */\n  --form-width: 560px;\n  --form-radius: 12px;\n  --form-gap: 18px;\n  --form-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);\n}",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-ticket-text-muntq",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract the ticket text using MUNTQ",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"ticket_text\": { \"type\": \"string\" },\n    \"urgency\": { \"type\": \"string\", \"enum\": [\"low\", \"medium\", \"high\", \"urgent\"] }\n  },\n  \"required\": [\"ticket_text\", \"urgency\"]\n}",
+        "instruction": "Extract the full text of the support ticket and determine the urgency level based on the content.",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:customer-submits-support-ticket/Form}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "draft-suggested-response-muntq",
+      "nodeTypeId": "gmail.send-message",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Draft a suggested response using MUNTQ",
+      "config": {
+        "to": "",
+        "subject": "Draft Response for Support Ticket",
+        "emailType": "Text",
+        "message": "Here is a suggested response for the support ticket:\n\n{{node:extract-ticket-text-muntq/Intelligence.Result}}",
+        "options": [],
+        "cc": "",
+        "bcc": "",
+        "replyTo": "",
+        "senderName": "",
+        "attachmentFields": "",
+        "tableFrom": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "email-drafted-response-support",
+      "nodeTypeId": "gmail.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Email the drafted response to the support agent for review",
+      "config": {
+        "to": "",
+        "subject": "Review Required: Drafted Support Response",
+        "emailType": "Text",
+        "message": "Please review the following drafted response for the support ticket:\n\n{{node:extract-ticket-text-muntq/Intelligence.Result}}",
+        "options": [],
+        "cc": "",
+        "bcc": "",
+        "replyTo": "",
+        "senderName": "",
+        "attachmentFields": "",
+        "tableFrom": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "urgency-equals-urgent",
+      "nodeTypeId": "flow-control.if",
+      "position": 4,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "urgency equals urgent",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:extract-ticket-text-muntq/Intelligence.Result.urgency}}",
+                "operator": "is equal to",
+                "right": "urgent"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-ticket-row-urgent",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Add the ticket row to the urgent-tickets sheet",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Urgent Tickets",
+        "headers": "Yes",
+        "values": [
+          [
+            "Ticket",
+            "{{node:customer-submits-support-ticket/Form}}"
+          ],
+          [
+            "Urgency",
+            "urgent"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "customer-submits-support-ticket",
+      "to": "extract-ticket-text-muntq",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-ticket-text-muntq",
+      "to": "draft-suggested-response-muntq",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-ticket-text-muntq",
+      "to": "urgency-equals-urgent",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "draft-suggested-response-muntq",
+      "to": "email-drafted-response-support",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "urgency-equals-urgent",
+      "to": "add-ticket-row-urgent",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

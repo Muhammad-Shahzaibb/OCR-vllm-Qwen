@@ -1,0 +1,168 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:35:45.303Z",
+  "name": "PROMPT_SUITE M16 — M16 — Weekly Regional Revenue Report",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "friday-5-pm",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow every Friday at 5 PM",
+      "config": {
+        "pollMode": "Every Week",
+        "pollHour": "17",
+        "pollMinute": "0",
+        "pollWeekday": "Friday",
+        "pollDayOfMonth": "1",
+        "cron": "0 17 * * 5"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "read-week-sales-rows",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Read this week's sales rows from Google Sheets",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "aggregate-sales-rows-total",
+      "nodeTypeId": "transform.aggregate",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Aggregate sales rows into total revenue and order count per region",
+      "config": {
+        "mode": "All item data",
+        "into": "Items",
+        "field": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "muntq-write-short-narrative",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Use MUNTQ to write a short narrative summary of the aggregated numbers",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "rowNumber": "",
+        "values": []
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "convert-summary-table-narrative",
+      "nodeTypeId": "transform.convert-to-file",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Convert the summary table and narrative into a CSV file",
+      "config": {
+        "operation": "Convert to CSV",
+        "fileName": "sales_summary.csv",
+        "columns": [],
+        "options": [],
+        "rowsFrom": "Items",
+        "delimiter": "Comma (,)",
+        "noHeaderRow": false,
+        "addBom": false,
+        "onePerItem": false,
+        "outputField": "data"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "email-csv-report-regional",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Email the CSV report to the regional directors",
+      "config": {
+        "to": "",
+        "subject": "Weekly Sales Report",
+        "emailType": "Text",
+        "message": "Please find attached the weekly sales report.",
+        "options": [],
+        "cc": "",
+        "bcc": "",
+        "replyTo": "",
+        "senderName": "",
+        "attachmentFields": "",
+        "tableFrom": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "friday-5-pm",
+      "to": "read-week-sales-rows",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "read-week-sales-rows",
+      "to": "aggregate-sales-rows-total",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "aggregate-sales-rows-total",
+      "to": "muntq-write-short-narrative",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "muntq-write-short-narrative",
+      "to": "convert-summary-table-narrative",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "convert-summary-table-narrative",
+      "to": "email-csv-report-regional",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

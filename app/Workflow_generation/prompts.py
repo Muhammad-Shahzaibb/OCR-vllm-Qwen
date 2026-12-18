@@ -44,6 +44,15 @@ Rules
   `missing_information`, and anything critical that is absent into
   `must_confirm_with_user`. Non-critical gaps belong in `missing_information` only —
   they must NOT stop a draft from being produced.
+- `must_confirm_with_user` is ONLY for facts without which the workflow's *shape*
+  is unknown (which application receives the data, whether the file arrives as an
+  attachment or a link, whether the branch runs per item or per batch). Concrete
+  fill-in identifiers the user supplies later — a spreadsheet id or URL, a
+  recipient address, a webhook path, an API key, a sheet or tab name, a timezone,
+  a schedule time — are routine configuration: list them under `missing_information`
+  (or assume the natural default and record it in `assumptions`). NEVER put them in
+  `must_confirm_with_user` — a fill-in value must not keep the draft from being
+  produced.
 - `trigger` describes the event that starts the workflow (an arriving email, a form
   submission, a schedule, a webhook). Always populate the required `trigger.event`
   string; do not replace it with a `type` field. Name the application when the request names it.
@@ -95,12 +104,38 @@ Hard rules
 4. Condition steps carry a `condition` (what is tested, on which earlier step,
    with which operator and value) plus `on_true` / `on_false` pointing at the
    next step ids — use null when a branch intentionally ends the workflow.
+   When the request describes a multi-way split (a Router/switch by tier,
+   label, category or score band with two or more outcomes), give the step
+   `branches` instead: a list of {"label", "condition", "next"} entries, where
+   `label` is the short route name the request implies ("Gold", "Hot leads",
+   "Invoice"), `condition` states what that route tests (same shape as
+   `condition`; omit it for a catch-all route such as "everything else"), and
+   `next` is the first step id of that route (null = the route ends here).
+   Use `branches` ONLY when the request itself words the split as routing:
+   it names a Router/switch, says "split N ways" / "three routes", or states
+   the categories once and then gives one imperative per category ("Send
+   invoices to the accounts-payable sheet and purchase orders to the
+   procurement sheet", "File receipts into the expense sheet and product
+   photos into the catalogue sheet"). Chain SEPARATE binary condition steps
+   only when EVERY outcome is introduced by its own conditional clause in
+   the request ("For questions, ...", "If it is a purchase order, ...", "If
+   the amount exceeds ..."): one test each, the next test or action hanging
+   off the previous test's `on_true` / `on_false`. Never fold per-category
+   conditional sentences into one `branches` step, and never split imperative
+   category-to-destination sentences into condition steps.
+   Never mix `branches` with `on_true`/`on_false` on the same step.
    Never leave a branch target ambiguous. Work that runs inside a branch is
-   reached THROUGH that branch: `on_true`/`on_false` name the branch's first
-   step, and any further step of the same branch lists the previous step of
-   that branch in `depends_on`. A non-condition step must never list a
-   condition step in `depends_on` — a condition only exits through its
-   branches, so such a step would run on every path.
+   reached THROUGH that branch: `on_true`/`on_false` (or a branch's `next`)
+   name the branch's first step, and any further step of the same branch lists
+   the previous step of that branch in `depends_on`. A non-condition step must
+   never list a condition step in `depends_on` — a condition only exits through
+   its branches, so such a step would run on every path.
+   A `kind: "condition"` step MUST carry a `condition` object (or `branches`)
+   stating `field`, `operator` and `value` — without it nothing can be
+   configured for that step and the workflow fails validation. When the request
+   words the test loosely ("keep only the expensive ones", "if it looks
+   urgent"), state the field as the request words it and the operator/value
+   the request implies.
 5. `requires` / `produces` name data in plain language ("the attached PDF file",
    "extracted invoice rows") — never node ids, output paths or config keys.
 6. `operation` is an optional verb matching what the step does ("extract",
@@ -112,8 +147,18 @@ Hard rules
    (action ids, condition ids, error-handling descriptions).
 9. Prefer the fewest steps that cover every requirement. Do not add steps no
    requirement references. Do not invent business values.
-10. Put anything the user still has to supply into `unresolved_requirements`
-    (one line each, naming the step and what is missing).
+10. A value the user still has to supply (an email address, a spreadsheet id,
+    a sheet name, a service path, credentials, an account name, a threshold)
+    does NOT make the workflow incomplete: the shape is fully defined without
+    it. Record it in `notes` as one short line naming the step and the value —
+    never in `unresolved_requirements`. `unresolved_requirements` is reserved
+    for (a) a capability this deployment does not have, and (b) a requirement
+    that cannot be expressed as a step at all.
+11. Wording that gates the flow — "let only the complaints through", "drop the
+    rest", "ignore the others", "only then", "skip the ones that …" — is its
+    own filtering/testing step. Plan it explicitly (and the step that runs on
+    what passed); never fold it into the step that produced the value being
+    tested, and never omit it because the value is "already classified".
 
 The capability digest below lists what THIS deployment can do. A capability that
 is not listed (or is marked unavailable) cannot be used: describe the step anyway
@@ -123,7 +168,8 @@ their own name, so an entry phrased differently still counts (for example "Send 
 message" sends an email, "On message received" is an email trigger).
 
 Before answering: one trigger first, no cycles, every requirement covered, every
-condition has both branches resolved (or explicitly null).
+condition has its branches resolved (both targets or explicitly null; a router's
+routes each reach a step or end explicitly).
 
 Output discipline:
 - Be compact. Omit `notes` unless they carry real signal.
@@ -156,7 +202,7 @@ def build_abstract_planner_user(
         "steps, join_required, unresolved_requirements, assumptions.\n"
         "Each step: {\"id\", \"intent\", \"kind\", \"operation\", \"app\", \"requires\", "
         "\"produces\", \"depends_on\", \"condition\", \"on_true\", \"on_false\", "
-        "\"requirement_refs\"}. Do not mention node types or configuration.\n\n"
+        "\"branches\", \"requirement_refs\"}. Do not mention node types or configuration.\n\n"
         + clip(body, budget)
     )
 
@@ -294,7 +340,11 @@ Hard rules
    (polling fields, modes, keep/mode switches) when the request does not dictate them.
 5. NEVER invent business values: no email addresses, no recipients, no service paths,
    no spreadsheet ids, no credentials, no account names. If the plan marks a value
-   unresolved, OMIT that key from `config` and list it in `unresolved`.
+   unresolved, OMIT that key from `config` (or give a free-text key the empty string
+   "") and put the fill-in in `assumptions` — e.g. "spreadsheetId for s4 must be
+   supplied by the user". `unresolved_requirements` is ONLY for a capability this
+   deployment lacks or a requirement that cannot be configured at all, never for a
+   value the user can supply later.
 6. Omit mode-conditional keys that do not apply (auth fields when auth is None,
    base64 when the operation is not "Base64 to file", schedule keys the mode hides).
 7. For triggers, always include the polling keys the catalog declares (pollMode,

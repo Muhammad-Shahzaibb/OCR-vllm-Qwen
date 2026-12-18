@@ -1,0 +1,164 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T11:38:26.795Z",
+  "name": "File - Summarize with Approval",
+  "nodes": [
+    {
+      "key": "contract-mail",
+      "nodeTypeId": "outlook.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Watches Outlook for contract PDF attachments.",
+      "name": "Contract PDF email",
+      "config": {
+        "cron": "0 */2 * * *",
+        "folder": "Inbox",
+        "output": "Simplified",
+        "sender": "",
+        "onError": "Stop scenario",
+        "subject": "contract",
+        "pollHour": "9",
+        "pollMode": "Every Minute",
+        "maxEmails": "10",
+        "triggerOn": "Message Received",
+        "markAsRead": false,
+        "pollMinute": "0",
+        "readStatus": "Unread emails only",
+        "pollWeekday": "Monday",
+        "outputFields": "id,subject,from,receivedDateTime",
+        "hasAttachment": true,
+        "pollDayOfMonth": "1",
+        "attachmentTypes": [
+          "application/pdf"
+        ],
+        "downloadAttachments": true,
+        "includeAttachmentNames": true
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "summarize-contract",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Summarizes the contract PDF.",
+      "name": "Summarize contract",
+      "config": {
+        "onError": "Stop scenario",
+        "inputType": "File / attachment",
+        "operation": "Summarize (with AI)",
+        "attachmentKey": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "manager-approval",
+      "nodeTypeId": "flow-control.approval",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Pauses until a manager approves or rejects.",
+      "name": "Manager approval",
+      "config": {
+        "onError": "Stop scenario",
+        "waitTab": "Approval",
+        "notifyEmail": "zayan.ali@qbscocloud.net",
+        "approvalScope": "Entire batch",
+        "approvalFields": "Summary = Intelligence.Result",
+        "approvalMessage": "Approve sending this contract summary to the legal team."
+      },
+      "credentialType": null
+    },
+    {
+      "key": "approved-if",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Only approved cases continue to Outlook.",
+      "name": "Was summary approved?",
+      "config": {
+        "onError": "Stop scenario",
+        "conditions": [
+          {
+            "rules": [
+              {
+                "left": "{{node:manager-approval/Approval.Decision}}",
+                "right": "approved",
+                "operator": "is equal to"
+              }
+            ],
+            "combinator": "AND"
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "legal-email",
+      "nodeTypeId": "outlook.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "true",
+      "note": "Sends the approved summary to legal.",
+      "name": "Send summary to legal",
+      "config": {
+        "cc": "",
+        "to": "zayan.ali@qbscocloud.net",
+        "bcc": "",
+        "message": "The contract summary was approved.<br><br>{{node:summarize-contract/Intelligence.Result}}",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Approved contract summary",
+        "emailType": "HTML",
+        "retryOnFail": true,
+        "saveAsDraft": false,
+        "attachmentFields": ""
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "contract-mail",
+      "to": "summarize-contract",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "summarize-contract",
+      "to": "manager-approval",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "manager-approval",
+      "to": "approved-if",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "approved-if",
+      "to": "legal-email",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

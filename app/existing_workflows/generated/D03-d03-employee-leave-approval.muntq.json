@@ -1,0 +1,250 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:22:38.924Z",
+  "name": "PROMPT_SUITE D03 — D03 — Employee Leave Approval",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "leave-request-form-submitted",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a leave request form is submitted.",
+      "config": {
+        "title": "Leave Request",
+        "fields": [
+          {
+            "label": "Name",
+            "type": "text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Email",
+            "type": "email",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Department",
+            "type": "text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Leave Start Date",
+            "type": "date",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Leave End Date",
+            "type": "date",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Reason",
+            "type": "textarea",
+            "required": true,
+            "options": []
+          }
+        ],
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-name-email-department",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract name, email, department, leave dates, and reason from the form submission.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"name\": { \"type\": \"string\" },\n    \"email\": { \"type\": \"string\" },\n    \"department\": { \"type\": \"string\" },\n    \"leave_start_date\": { \"type\": \"string\" },\n    \"leave_end_date\": { \"type\": \"string\" },\n    \"reason\": { \"type\": \"string\" }\n  },\n  \"required\": [\"name\", \"email\", \"department\", \"leave_start_date\", \"leave_end_date\", \"reason\"]\n}",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:leave-request-form-submitted/Form}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-leave-request-approval",
+      "nodeTypeId": "flow-control.approval",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Send the leave request for approval using the platform's approval feature.",
+      "config": {
+        "approvalScope": "Entire batch",
+        "notifyEmail": "",
+        "approvalMessage": "Please review the following leave request:\nName: {{node:extract-name-email-department/Intelligence.Result.name}}\nEmail: {{node:extract-name-email-department/Intelligence.Result.email}}\nDepartment: {{node:extract-name-email-department/Intelligence.Result.department}}\nStart Date: {{node:extract-name-email-department/Intelligence.Result.leave_start_date}}\nEnd Date: {{node:extract-name-email-department/Intelligence.Result.leave_end_date}}\nReason: {{node:extract-name-email-department/Intelligence.Result.reason}}",
+        "approvalFields": "Intelligence.Result"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "approval-status-equals-approved",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "approval_status equals approved",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:send-leave-request-approval/Approval.Decision}}",
+                "operator": "is equal to",
+                "right": "approved"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-approved-leave-request",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Add the approved leave request details to Google Sheets.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "values": [
+          [
+            "Name",
+            "{{node:extract-name-email-department/Intelligence.Result.name}}"
+          ],
+          [
+            "Email",
+            "{{node:extract-name-email-department/Intelligence.Result.email}}"
+          ],
+          [
+            "Department",
+            "{{node:extract-name-email-department/Intelligence.Result.department}}"
+          ],
+          [
+            "Start Date",
+            "{{node:extract-name-email-department/Intelligence.Result.leave_start_date}}"
+          ],
+          [
+            "End Date",
+            "{{node:extract-name-email-department/Intelligence.Result.leave_end_date}}"
+          ],
+          [
+            "Reason",
+            "{{node:extract-name-email-department/Intelligence.Result.reason}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "notify-employee-leave-request",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Notify the employee that their leave request has been approved.",
+      "config": {
+        "to": "{{node:extract-name-email-department/Intelligence.Result.email}}",
+        "subject": "Leave Request Approved",
+        "emailType": "Text",
+        "message": "Hi {{node:extract-name-email-department/Intelligence.Result.name}},\n\nYour leave request from {{node:extract-name-email-department/Intelligence.Result.leave_start_date}} to {{node:extract-name-email-department/Intelligence.Result.leave_end_date}} has been approved.\n\nBest regards,\nHR Department"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "send-rejection-notification-employee",
+      "nodeTypeId": "gmail.send-message",
+      "position": 6,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Send a rejection notification to the employee.",
+      "config": {
+        "to": "{{node:extract-name-email-department/Intelligence.Result.email}}",
+        "subject": "Leave Request Rejected",
+        "emailType": "Text",
+        "message": "Hi {{node:extract-name-email-department/Intelligence.Result.name}},\n\nYour leave request from {{node:extract-name-email-department/Intelligence.Result.leave_start_date}} to {{node:extract-name-email-department/Intelligence.Result.leave_end_date}} has been rejected.\n\nPlease contact HR if you have any questions.\n\nBest regards,\nHR Department"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "leave-request-form-submitted",
+      "to": "extract-name-email-department",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-name-email-department",
+      "to": "send-leave-request-approval",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "send-leave-request-approval",
+      "to": "approval-status-equals-approved",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "send-leave-request-approval",
+      "to": "notify-employee-leave-request",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "approval-status-equals-approved",
+      "to": "add-approved-leave-request",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "approval-status-equals-approved",
+      "to": "send-rejection-notification-employee",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

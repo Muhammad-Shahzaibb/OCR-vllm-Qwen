@@ -1,0 +1,189 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T10:54:49.689Z",
+  "name": "Sunday CRM field cleanup",
+  "nodes": [
+    {
+      "key": "sunday-midnight",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Runs every Sunday at midnight.",
+      "name": "Every Sunday at midnight",
+      "config": {
+        "cron": "0 0 * * 0",
+        "onError": "Stop scenario",
+        "pollHour": "0",
+        "pollMode": "Every Week",
+        "pollMinute": "0",
+        "pollWeekday": "Sunday",
+        "pollDayOfMonth": "1"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "get-customers",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Reads every customer row from the Customers tab.",
+      "name": "Get customer records",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1000",
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Customers",
+        "returnRows": "First rows",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "transform-customers",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Trims first/last names and masks email local parts.",
+      "name": "Transform customer fields",
+      "config": {
+        "mode": "Run Once for All Items",
+        "jsCode": "function maskEmail(value) {\n  const email = String(value ?? '').trim();\n  const at = email.indexOf('@');\n  if (at <= 0) return '***';\n  const local = email.slice(0, at);\n  const domain = email.slice(at + 1);\n  const visible = local.slice(0, 2);\n  return `${visible}${'*'.repeat(Math.max(1, local.length - visible.length))}@${domain}`;\n}\n\nreturn $input.all().map((item) => {\n  const source = item.json.Sheet_Data ?? item.json;\n  const firstName = String(source['First Name'] ?? '').trim();\n  const lastName = String(source['Last Name'] ?? '').trim();\n  const email = maskEmail(source.Email);\n\n  return {\n    json: {\n      ...item.json,\n      Sheet_Data: {\n        ...source,\n        First_Name: firstName,\n        Last_Name: lastName,\n        Email: email\n      }\n    }\n  };\n});",
+        "onError": "Stop scenario",
+        "language": "JavaScript"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "update-customers",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Uses each Get Data row number to update the same row.",
+      "name": "Update cleaned customer rows",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "First Name",
+            "{{node:transform-customers/Sheet_Data.First_Name}}"
+          ],
+          [
+            "Last Name",
+            "{{node:transform-customers/Sheet_Data.Last_Name}}"
+          ],
+          [
+            "Email",
+            "{{node:transform-customers/Sheet_Data.Email}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "rowNumber": "",
+        "sheetName": "Customers",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "count-cleaned",
+      "nodeTypeId": "code.run-code",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Counts rows successfully updated by the preceding step.",
+      "name": "Count cleaned records",
+      "config": {
+        "mode": "Run Once for All Items",
+        "jsCode": "const items = $input.all();\nconst cleanedCount = items.length;\nconsole.log(`Cleaned ${cleanedCount} customer record(s).`);\nreturn [{ json: { CleanedCount: cleanedCount } }];",
+        "onError": "Stop scenario",
+        "language": "JavaScript"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "email-data-steward",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Emails the count to the data steward.",
+      "name": "Email data steward",
+      "config": {
+        "cc": "",
+        "to": "zayan.ali@qbscocloud.net",
+        "bcc": "",
+        "message": "The Sunday CRM cleanup completed.\n\nCleaned records: {{node:count-cleaned/CleanedCount}}",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Sunday CRM cleanup complete",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "sunday-midnight",
+      "to": "get-customers",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "get-customers",
+      "to": "transform-customers",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "transform-customers",
+      "to": "update-customers",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "update-customers",
+      "to": "count-cleaned",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "count-cleaned",
+      "to": "email-data-steward",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

@@ -1,0 +1,158 @@
+{
+  "generated_at": "2026-12-16T12:26:10+00:00",
+  "aggregate": {
+    "prompts": 2,
+    "scored": 2,
+    "mean_f1": 0.9285,
+    "exact_rate": 0.5,
+    "trigger_rate": 1.0,
+    "valid_rate": 0.0,
+    "mean_nodes": 4.5
+  },
+  "results": [
+    {
+      "id": "D02",
+      "title": "D02 — Daily Sales Target Report",
+      "prompt": "Every weekday at 8 AM, retrieve the latest sales records from Google Sheets. Use a Code node to calculate the total sales amount. If the total is greater than 100,000, send the sales manager an email saying the target was achieved. Otherwise, send an email reporting the actual sales amount and shortfall.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "code.run-code",
+        "flow-control.if",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "elapsed_s": 79.0,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "google-sheets.get-data",
+        "code.run-code",
+        "flow-control.if",
+        "gmail.send-message",
+        "gmail.send-message"
+      ],
+      "validation_errors": [],
+      "notes": [
+        "resolve: resolve: s4: Condition 'total sales amount > 100000' tests 's3' which declares no outputs; its branch rules were not configured.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'Code node' refers to a generic code execution step in the automation platform.",
+        "assumption: The 'email' application is a generic email sending capability.",
+        "assumption: The condition checks the calculated total against the threshold 100,000.",
+        "assumption: The 'shortfall' is calculated as 100,000 minus the actual sales amount.",
+        "config: assumption: The sales amount column in the Google Sheet is named 'amount'.",
+        "config: assumption: The workflow runs in an environment that supports expression evaluation for the shortfall calculation in the email message.",
+        "config: s6: malformed reference '{{100000 - node:s3/totalSales}}' removed."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exact": true,
+        "trigger_ok": true,
+        "missing": [],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\D02-d02-daily-sales-target-report.muntq.json",
+      "unresolved": [
+        "s2: Google Sheets spreadsheet ID or URL",
+        "s2: Specific sheet name or range containing sales records",
+        "s2: Definition of 'latest' sales records (e.g., last 24 hours, last row, specific date range)",
+        "s2: Which specific column in Google Sheets contains the sales amounts to be summed",
+        "s5: Sales manager's email address",
+        "s5: Email subject line for target achieved scenario",
+        "s5: Specific wording for the 'target achieved' email body",
+        "s6: Sales manager's email address",
+        "s6: Email subject line for target missed scenario",
+        "s6: Specific wording for the 'target missed' email body (including how to format the shortfall)",
+        "Which specific column in Google Sheets contains the sales amounts to be summed?",
+        "Google Sheets spreadsheetId",
+        "Google Sheets sheetName",
+        "Sales manager email address",
+        "Node 'Retrieve the latest sales records from Google Sheets' (s2) needs a value for 'spreadsheetId'.",
+        "Node 'Retrieve the latest sales records from Google Sheets' (s2) needs a value for 'sheetName'.",
+        "Node 'Send the sales manager an email saying the target was achieved' (s5) needs a value for 'to'.",
+        "Node 'Send an email reporting the actual sales amount and shortfall' (s6) needs a value for 'to'."
+      ],
+      "keys": [
+        "start-the-workflow-every-weekday-at-8-am",
+        "retrieve-the-latest-sales-records-from-google-sh",
+        "calculate-the-total-sales-amount-from-the-retrie",
+        "total-sales-amount-100000",
+        "send-the-sales-manager-an-email-saying-the-targe",
+        "send-an-email-reporting-the-actual-sales-amount-"
+      ],
+      "node_count": 6
+    },
+    {
+      "id": "M10",
+      "title": "M10 — New Weekly Metrics Tab",
+      "prompt": "Every Monday at 9 AM, create a new tab called \"Weekly Metrics\" inside the existing performance spreadsheet, calculate last week's totals with a Code node, and add the totals as a new row in that tab.",
+      "expected": [
+        "schedule.every",
+        "google-sheets.create-sheet",
+        "code.run-code",
+        "google-sheets.add-row"
+      ],
+      "elapsed_s": 99.9,
+      "status": "draft",
+      "actual": [
+        "schedule.every",
+        "code.run-code",
+        "google-sheets.add-row"
+      ],
+      "validation_errors": [
+        {
+          "code": "REQUIREMENT_NOT_COVERED",
+          "message": "Requirement 'Create a new tab called 'Weekly Metrics' inside the existing performance spreadsheet.' is not represented in the workflow.",
+          "node": null
+        }
+      ],
+      "notes": [
+        "resolve: resolve: Step 's2' (Create a new tab called 'Weekly Metrics' inside the existing performance spreadsheet.) could not be resolved to an available node — no available node performs the required operation(s) [trigger.schedule] — a branching node cannot serve a plain action step; a join node ca",
+        "resolve: resolve: step 's3' inherited its unresolved dependency from 's1'.",
+        "dataflow: no compatible upstream output → consumer input pairing.",
+        "assumption: The 'performance spreadsheet' is a specific, pre-existing spreadsheet accessible to the automation.",
+        "assumption: The 'Code node' refers to the 'Run code' capability available in the deployment.",
+        "assumption: The calculation of 'last week's totals' requires access to historical data which is assumed to be available to the code step.",
+        "assumption: The 'Code node' refers to a specific automation platform feature (e.g., n8n, Zapier Code by Zapier) capable of executing logic to calculate totals.",
+        "assumption: The calculation of 'last week's totals' requires access to historical data within the spreadsheet or an external source, which is assumed to be available to the Code node.",
+        "config: assumption: The 'Weekly Metrics' tab is assumed to be created or already exists as per the request, but the 'add-row' node only appends to an existing sheet, so the sheetName is set to 'Weekly Metrics'.",
+        "config: assumption: The Code node (s3) is assumed to output a single item containing the calculated totals, which would then be mapped to the 'values' field in s4 if a valid mapping path were available.",
+        "correction 1: resolve: resolve: Step 's2' (Create a new tab called 'Weekly Metrics' inside the existing performance spreadsheet.) could not be resolved to an available node — no available node performs the required operation(s) [trigger.schedule] — a branching node cannot serve a plain action step; ",
+        "correction 1: resolve: resolve: step 's3' inherited its unresolved dependency from 's1'."
+      ],
+      "scores": {
+        "precision": 1.0,
+        "recall": 0.75,
+        "f1": 0.8571,
+        "exact": false,
+        "trigger_ok": true,
+        "missing": [
+          "google-sheets.create-sheet"
+        ],
+        "extra": []
+      },
+      "workflow_file": "app\\existing_workflows\\generated\\M10-m10-new-weekly-metrics-tab.muntq.json",
+      "unresolved": [
+        "The specific identifier or URL of the 'existing performance spreadsheet' is missing for step s2.",
+        "The specific platform or service hosting the spreadsheet is not confirmed (assumed Google Sheets based on capabilities).",
+        "The data source for 'last week's totals' (internal sheet vs external API) is not specified for step s3.",
+        "Step 's2' (Create a new tab called 'Weekly Metrics' inside the existing performance spreadsheet.) could not be resolved to an available node — no available node performs the required operation(s) [trigger.schedule] — a branching node cannot serve a plain action step; a join node cannot serve a plain",
+        "The ID of the 'existing performance spreadsheet' is required for step s4.",
+        "The specific data source or logic to calculate 'last week's totals' is required for step s3.",
+        "The specific values to be added to the Google Sheets row are required for step s4.",
+        "Node 'Add the calculated totals as a new row in the 'Weekly Metrics' tab.' (s4) needs a value for 'spreadsheetId'.",
+        "The specific platform or service hosting the spreadsheet is not confirmed.",
+        "The ID of the existing performance spreadsheet is required for step s4.",
+        "The specific data source or logic for calculating 'last week's totals' in step s3 is not specified."
+      ],
+      "keys": [
+        "start-the-workflow-every-monday-at-9-am",
+        "calculate-last-week-s-totals-using-code-logic",
+        "add-the-calculated-totals-as-a-new-row-in-the-we"
+      ],
+      "node_count": 3
+    }
+  ]
+}

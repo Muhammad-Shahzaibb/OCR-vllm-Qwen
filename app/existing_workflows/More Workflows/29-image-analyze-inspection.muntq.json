@@ -1,0 +1,212 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T12:36:12.203Z",
+  "name": "Image - Analyze inspection",
+  "nodes": [
+    {
+      "key": "inspection-webhook",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Receives an equipment inspection image.",
+      "name": "Inspection image webhook",
+      "config": {
+        "method": "POST",
+        "options": [],
+        "rawBody": false,
+        "ignoreBots": true,
+        "acceptFiles": true,
+        "ipAllowlist": "",
+        "responseCode": "202 Accepted",
+        "requireHeaders": []
+      },
+      "credentialType": null
+    },
+    {
+      "key": "describe-image",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 444,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Describes the inspection image.",
+      "name": "Describe equipment photo",
+      "config": {
+        "onError": "Stop scenario",
+        "inputType": "Image",
+        "operation": "Analyze (with AI)",
+        "instruction": "Describe the equipment shown in a short paragraph. Mention visible damage, faults, leaks, cracks, overheating, or other safety concerns.",
+        "attachmentKey": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "damage-if",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Damage or fault descriptions alert maintenance.",
+      "name": "Mentions damage or fault?",
+      "config": {
+        "onError": "Stop scenario",
+        "conditions": [
+          {
+            "rules": [
+              {
+                "left": "{{node:describe-image/Intelligence.Result}}",
+                "right": "damage",
+                "operator": "contains"
+              }
+            ],
+            "combinator": "AND"
+          },
+          {
+            "rules": [
+              {
+                "left": "{{node:describe-image/Intelligence.Result}}",
+                "right": "fault",
+                "operator": "contains"
+              }
+            ],
+            "combinator": "AND"
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "inspection-log-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "false",
+      "note": "Logs normal inspection descriptions.",
+      "name": "Append inspection log",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Description",
+            "{{node:describe-image/Intelligence.Result}}"
+          ],
+          [
+            "Status",
+            "NORMAL"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Inspection Log",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "maintenance-email",
+      "nodeTypeId": "outlook.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": -80,
+      "laneKey": "true",
+      "note": "Alerts maintenance about damage or a fault.",
+      "name": "Alert maintenance",
+      "config": {
+        "cc": "",
+        "to": "zayanalikhan.developer@gmail.com",
+        "bcc": "",
+        "message": "The inspection image mentions damage or a fault.<br><br>{{node:describe-image/Intelligence.Result}}",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Equipment inspection issue",
+        "emailType": "HTML",
+        "retryOnFail": true,
+        "saveAsDraft": false,
+        "attachmentFields": ""
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "issues-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": -80,
+      "laneKey": "true",
+      "note": "Logs the issue description.",
+      "name": "Log issue",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Description",
+            "{{node:describe-image/Intelligence.Result}}"
+          ],
+          [
+            "Status",
+            "ISSUE"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Issues",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "inspection-webhook",
+      "to": "describe-image",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "describe-image",
+      "to": "damage-if",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "damage-if",
+      "to": "maintenance-email",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "maintenance-email",
+      "to": "issues-sheet",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "damage-if",
+      "to": "inspection-log-sheet",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

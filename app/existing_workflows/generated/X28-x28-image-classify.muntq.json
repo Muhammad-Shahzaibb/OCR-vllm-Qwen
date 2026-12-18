@@ -1,0 +1,165 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T11:10:59.676Z",
+  "name": "PROMPT_SUITE X28 — X28 — Image · Classify",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-email-received-gmail",
+      "nodeTypeId": "gmail.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a new email is received in Gmail.",
+      "config": {
+        "pollMode": "Every Minute",
+        "labels": [
+          "INBOX"
+        ],
+        "readStatus": "Unread emails only",
+        "hasAttachment": true,
+        "downloadAttachments": true,
+        "markAsRead": false,
+        "pollMinute": "0",
+        "pollHour": "9",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "classify-attached-image-receipt",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Classify the attached image as a receipt, product photo, or screenshot using Muntq AI.",
+      "config": {
+        "inputType": "Image",
+        "operation": "Classify file (with AI)",
+        "instruction": "Classify the attached image as a receipt, product photo, or screenshot. Return the label and a confidence score between 0 and 1.",
+        "failOnInvalidSchema": true,
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "route-workflow-based-image",
+      "nodeTypeId": "flow-control.router",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Route the workflow based on the image classification label.",
+      "config": {
+        "routes": [
+          {
+            "label": "Receipt",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:classify-attached-image-receipt/Intelligence.Result.label}}",
+                    "operator": "is equal to",
+                    "right": "receipt"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Product Photo",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:classify-attached-image-receipt/Intelligence.Result.label}}",
+                    "operator": "is equal to",
+                    "right": "product_photo"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Other",
+            "conditions": []
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "file-receipt-data-expense",
+      "nodeTypeId": "google-sheets.delete-sheet",
+      "position": 3,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "Receipt",
+      "note": null,
+      "name": "File the receipt data into the expense sheet in Google Sheets.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Expense"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "file-product-photo-data",
+      "nodeTypeId": "google-sheets.delete-sheet",
+      "position": 4,
+      "x": 1100,
+      "y": 520,
+      "laneKey": "Product Photo",
+      "note": null,
+      "name": "File the product photo data into the catalogue sheet in Google Sheets.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Catalogue"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-email-received-gmail",
+      "to": "classify-attached-image-receipt",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-attached-image-receipt",
+      "to": "route-workflow-based-image",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "route-workflow-based-image",
+      "to": "file-receipt-data-expense",
+      "kind": "ROUTE",
+      "routeLabel": "Receipt",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "route-workflow-based-image",
+      "to": "file-product-photo-data",
+      "kind": "ROUTE",
+      "routeLabel": "Product Photo",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

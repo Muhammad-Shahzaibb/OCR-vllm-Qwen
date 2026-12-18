@@ -1,0 +1,183 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:27:17.397Z",
+  "name": "PROMPT_SUITE D04 — D04 — Webhook Order Processing",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "order-webhook-received",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when an order webhook is received",
+      "config": {
+        "method": "POST",
+        "responseCode": "202 Accepted",
+        "ignoreBots": true,
+        "options": [],
+        "requireHeaders": [],
+        "acceptFiles": false,
+        "rawBody": false
+      },
+      "credentialType": null
+    },
+    {
+      "key": "calculate-order-total-incoming",
+      "nodeTypeId": "code.run-code",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Calculate the order total from the incoming order payload",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const order = $input.first().json;\nconst total = order.items ? order.items.reduce((sum, item) => sum + (item.price * item.quantity), 0) : 0;\norder.total = total;\nreturn $input.all();"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-order-details-calculated",
+      "nodeTypeId": "http.api-request",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Send the order details and calculated total to the external order API",
+      "config": {
+        "authType": "None",
+        "method": "POST",
+        "url": "",
+        "options": [],
+        "timeoutSeconds": "30",
+        "pagination": "No",
+        "queryRows": [],
+        "headers": [],
+        "bodyMode": "Raw JSON",
+        "rawBody": "{{node:calculate-order-total-incoming/Body}}",
+        "maxPages": "20"
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "status-equals-success",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "status equals success",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:send-order-details-calculated/Status}}",
+                "operator": "is equal to",
+                "right": "success"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-confirmation-email-customer",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send a confirmation email to the customer",
+      "config": {
+        "to": "",
+        "subject": "Order Confirmation",
+        "emailType": "Text",
+        "message": "Your order has been successfully submitted. Total: {{node:calculate-order-total-incoming/Body}}",
+        "options": [],
+        "cc": "",
+        "bcc": "",
+        "replyTo": "",
+        "senderName": "",
+        "attachmentFields": "",
+        "tableFrom": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "notify-operations-team-about",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Notify the operations team about the failed order",
+      "config": {
+        "to": "",
+        "subject": "Order Submission Failed",
+        "emailType": "Text",
+        "message": "An order failed to submit. Please investigate. Details: {{node:order-webhook-received/Body}}",
+        "options": [],
+        "cc": "",
+        "bcc": "",
+        "replyTo": "",
+        "senderName": "",
+        "attachmentFields": "",
+        "tableFrom": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "order-webhook-received",
+      "to": "calculate-order-total-incoming",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "calculate-order-total-incoming",
+      "to": "send-order-details-calculated",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "send-order-details-calculated",
+      "to": "status-equals-success",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "status-equals-success",
+      "to": "send-confirmation-email-customer",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "status-equals-success",
+      "to": "notify-operations-team-about",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

@@ -1,0 +1,187 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T11:22:48.362Z",
+  "name": "File - Extract with If",
+  "nodes": [
+    {
+      "key": "po-mail",
+      "nodeTypeId": "outlook.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Watches Outlook for PDF purchase-order emails.",
+      "name": "Purchase order email",
+      "config": {
+        "cron": "0 */2 * * *",
+        "folder": "Inbox",
+        "output": "Simplified",
+        "sender": "",
+        "onError": "Stop scenario",
+        "subject": "purchase order",
+        "pollHour": "9",
+        "pollMode": "Every Minute",
+        "maxEmails": "10",
+        "triggerOn": "Message Received",
+        "markAsRead": false,
+        "pollMinute": "0",
+        "readStatus": "Unread emails only",
+        "pollWeekday": "Monday",
+        "outputFields": "id,subject,from,receivedDateTime",
+        "hasAttachment": true,
+        "pollDayOfMonth": "1",
+        "attachmentTypes": [
+          "application/pdf"
+        ],
+        "downloadAttachments": true,
+        "includeAttachmentNames": true
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "extract-po",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Extracts PO details from the PDF attachment.",
+      "name": "Extract purchase order",
+      "config": {
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"po_number\": { \"type\": \"string\" },\n    \"supplier_name\": { \"type\": \"string\" },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"description\": { \"type\": \"string\" },\n          \"quantity\": { \"type\": \"number\" },\n          \"unit_price\": { \"type\": \"number\" }\n        },\n        \"required\": [\"description\", \"quantity\", \"unit_price\"]\n      }\n    },\n    \"total\": { \"type\": \"number\" }\n  },\n  \"required\": [\"po_number\", \"supplier_name\", \"line_items\", \"total\"]\n}",
+        "onError": "Stop scenario",
+        "inputType": "File / attachment",
+        "operation": "Extract (with AI)",
+        "instruction": "Extract the purchase-order number, supplier name, line items with description, quantity and unit price, and the total. Use null for missing values.",
+        "attachmentKey": "",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "large-po-if",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Orders above 5,000 go to the sheet.",
+      "name": "Is total above 5,000?",
+      "config": {
+        "onError": "Stop scenario",
+        "conditions": [
+          {
+            "rules": [
+              {
+                "left": "{{node:extract-po/Intelligence.Result.total}}",
+                "right": "5000",
+                "operator": "is greater than"
+              }
+            ],
+            "combinator": "AND"
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "review-po",
+      "nodeTypeId": "outlook.send-message",
+      "position": 4,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "false",
+      "note": "Emails a reviewer for orders at or below 5,000.",
+      "name": "Email PO reviewer",
+      "config": {
+        "cc": "",
+        "to": "zayan.ali@qbscocloud.net",
+        "bcc": "",
+        "message": "A purchase order needs review because its total is at or below 5,000.<br><br>PO number: {{node:extract-po/Intelligence.Result.po_number}}<br>Supplier: {{node:extract-po/Intelligence.Result.supplier_name}}<br>Total: {{node:extract-po/Intelligence.Result.total}}<br>Line items: {{node:extract-po/Intelligence.Result.line_items}}",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Review purchase order {{node:extract-po/Intelligence.Result.po_number}}",
+        "emailType": "HTML",
+        "retryOnFail": true,
+        "saveAsDraft": false,
+        "attachmentFields": ""
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "large-po-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": -80,
+      "laneKey": "true",
+      "note": "Adds orders above 5,000 to the Purchase Orders tab.",
+      "name": "Add large PO to sheet",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "PO Number",
+            "{{node:extract-po/Intelligence.Result.po_number}}"
+          ],
+          [
+            "Supplier",
+            "{{node:extract-po/Intelligence.Result.supplier_name}}"
+          ],
+          [
+            "Line Items",
+            "{{node:extract-po/Intelligence.Result.line_items}}"
+          ],
+          [
+            "Total",
+            "{{node:extract-po/Intelligence.Result.total}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Purchase Orders",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "po-mail",
+      "to": "extract-po",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-po",
+      "to": "large-po-if",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "large-po-if",
+      "to": "large-po-sheet",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "large-po-if",
+      "to": "review-po",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

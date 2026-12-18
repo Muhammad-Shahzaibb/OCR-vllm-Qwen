@@ -656,6 +656,75 @@ class AbstractCondition(BaseModel):
         return self
 
 
+class AbstractBranch(BaseModel):
+    """One route of a multi-way split (the ``flow-control.router`` node).
+
+    Binary conditions keep using ``on_true``/``on_false`` on the step; a step
+    that describes an N-way split (a router/switch by tier, label or score
+    band) carries ``branches`` instead — the resolver turns each entry into a
+    ROUTE edge with this label and, when the branch states a condition, into
+    one entry of the node's ``routes`` configuration.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    label: str = Field(min_length=1, description="Short route name, e.g. 'Gold'.")
+    condition: AbstractCondition | None = None
+    next: str | None = Field(
+        default=None,
+        description="Step this branch leads to; null = the branch ends here.",
+    )
+
+    @field_validator("condition", mode="before")
+    @classmethod
+    def _coerce_condition(cls, v: Any) -> Any:
+        """Same string-shape tolerance as ``AbstractStep.condition``."""
+        if isinstance(v, str):
+            text = v.strip()
+            return {"description": text} if text else None
+        if isinstance(v, list):
+            return v[0] if v else None
+        return v
+
+    @field_validator("label", mode="before")
+    @classmethod
+    def _coerce_label(cls, v: Any) -> Any:
+        if isinstance(v, (list, tuple)) and v:
+            v = v[0]
+        if isinstance(v, (int, float)):
+            v = str(v)
+        return v
+
+    @field_validator("next", mode="before")
+    @classmethod
+    def _coerce_next(cls, v: Any) -> Any:
+        if isinstance(v, (list, tuple)):
+            v = v[0] if v else None
+        if v is not None and not isinstance(v, str):
+            v = str(v)
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+    @model_validator(mode="before")
+    @classmethod
+    def _alias_fields(cls, data: Any) -> Any:
+        """Accept the shapes a 4B model writes: ``name``/``route`` for label,
+        ``target``/``to``/``goto`` for next."""
+        if isinstance(data, dict):
+            if not data.get("label"):
+                for key in ("name", "route", "routeLabel", "id"):
+                    if data.get(key):
+                        data["label"] = data[key]
+                        break
+            if data.get("next") is None:
+                for key in ("target", "to", "goto", "then", "nextStep"):
+                    if data.get(key) is not None:
+                        data["next"] = data[key]
+                        break
+        return data
+
+
 class AbstractStep(BaseModel):
     """One thing that must happen, described by *intent*, not by a node type.
 
@@ -684,10 +753,45 @@ class AbstractStep(BaseModel):
     #: For condition steps: target step ids per outcome (null = terminal branch).
     on_true: str | None = None
     on_false: str | None = None
+    #: Multi-way split: when the request describes a Router/switch with two or
+    #: more outcomes, branches carry the routes (label + optional condition +
+    #: target) instead of ``on_true``/``on_false``.
+    branches: list[AbstractBranch] = Field(
+        default_factory=list,
+        description="Routes of a multi-way (router) split; empty for binary conditions.",
+    )
     requirement_refs: list[str] = Field(
         default_factory=list, description="Ids from AnalyzedRequirements covered."
     )
     notes: list[str] = Field(default_factory=list)
+
+    @field_validator("condition", mode="before")
+    @classmethod
+    def _coerce_condition(cls, v: Any) -> Any:
+        """A 4B model often writes ``condition`` as a bare string.
+
+        Coerce it (rather than raising) so the correction loop sees the plan
+        instead of a validation error: the string becomes the condition's
+        ``description``, which the resolver then grounds.
+        """
+        if isinstance(v, str):
+            text = v.strip()
+            return {"description": text} if text else None
+        if isinstance(v, list):
+            return v[0] if v else None
+        return v
+
+    @field_validator("branches", mode="before")
+    @classmethod
+    def _coerce_branches(cls, v: Any) -> Any:
+        """Accept ``null`` (the model's default) and a single branch object."""
+        if v is None:
+            return []
+        if isinstance(v, dict):
+            return [v]
+        if isinstance(v, str):
+            return []
+        return v
 
     @field_validator("kind", mode="before")
     @classmethod
@@ -972,7 +1076,7 @@ class WorkflowEdge(BaseModel):
 
     source: str = Field(alias="from")
     to: str
-    kind: Literal["MAIN", "ROUTE"]
+    kind: Literal["MAIN", "ROUTE", "ERROR"]
     routeLabel: str | None = None
     routeOrder: int | None = None
     conditions: Any = None

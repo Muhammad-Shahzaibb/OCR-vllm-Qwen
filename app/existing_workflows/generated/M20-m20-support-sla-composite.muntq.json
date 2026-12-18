@@ -1,0 +1,242 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:28:48.050Z",
+  "name": "PROMPT_SUITE M20 — M20 — Support SLA Composite",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "customer-submits-support-case",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a customer submits a support case",
+      "config": {
+        "title": "Support Case Submission",
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-case-id-severity",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract case ID, severity, and description from the submitted case",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"case_id\": { \"type\": \"string\" },\n    \"severity\": { \"type\": \"string\" },\n    \"description\": { \"type\": \"string\" }\n  },\n  \"required\": [\"case_id\", \"severity\", \"description\"]\n}",
+        "sourceText": "{{node:customer-submits-support-case/Form}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "severity-equals-critical",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "severity equals critical",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:extract-case-id-severity/Intelligence.Result.severity}}",
+                "operator": "is equal to",
+                "right": "critical"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-critical-case-approval",
+      "nodeTypeId": "flow-control.approval",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send the critical case for approval as an emergency fix",
+      "config": {
+        "approvalScope": "Entire batch",
+        "notifyEmail": "",
+        "approvalMessage": "Emergency fix approval required for critical support case.",
+        "approvalFields": "Intelligence.Result"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "wait-approval-decision",
+      "nodeTypeId": "flow-control.wait",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Wait for the approval decision",
+      "config": {
+        "waitMode": "For a time",
+        "waitDays": "0",
+        "waitHours": "0",
+        "waitMinutes": "5",
+        "scheduleCadence": "Daily",
+        "dailyTime": "12:00",
+        "timezone": "UTC",
+        "scheduleDayOfMonth": "1",
+        "scheduleMonth": "January",
+        "scheduleDay": "1"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "notify-call-engineer-email",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1780,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Notify the on-call engineer by email",
+      "config": {
+        "to": "",
+        "subject": "Critical Support Case: {{node:extract-case-id-severity/Intelligence.Result}}",
+        "emailType": "Text",
+        "message": "A critical support case has been approved for emergency fix.\n\nCase Details:\n{{node:extract-case-id-severity/Intelligence.Result}}\n\nPlease take action immediately."
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "merge-critical-non-critical",
+      "nodeTypeId": "flow-control.join",
+      "position": 6,
+      "x": 2120,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Merge the critical and non-critical paths",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "compute-sla-countdown",
+      "nodeTypeId": "code.run-code",
+      "position": 7,
+      "x": 2460,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Compute the SLA countdown",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-case-sla-countdown",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 8,
+      "x": 2800,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Add the case and its SLA countdown to Google Sheets",
+      "config": {
+        "headers": "Yes",
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "customer-submits-support-case",
+      "to": "extract-case-id-severity",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-case-id-severity",
+      "to": "severity-equals-critical",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "severity-equals-critical",
+      "to": "send-critical-case-approval",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "severity-equals-critical",
+      "to": "merge-critical-non-critical",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "send-critical-case-approval",
+      "to": "wait-approval-decision",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "wait-approval-decision",
+      "to": "notify-call-engineer-email",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "notify-call-engineer-email",
+      "to": "merge-critical-non-critical",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "merge-critical-non-critical",
+      "to": "compute-sla-countdown",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "compute-sla-countdown",
+      "to": "add-case-sla-countdown",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

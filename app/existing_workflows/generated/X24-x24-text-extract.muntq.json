@@ -1,0 +1,124 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:21:11.194Z",
+  "name": "PROMPT_SUITE X24 — X24 — Text · Extract",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-email-arrives-gmail",
+      "nodeTypeId": "gmail.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a new email arrives in Gmail.",
+      "config": {
+        "pollMode": "Every Minute",
+        "labels": [
+          "INBOX"
+        ],
+        "readStatus": "Unread emails only",
+        "hasAttachment": false,
+        "downloadAttachments": false,
+        "markAsRead": false,
+        "pollMinute": "0",
+        "pollHour": "9",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "extract-customer-name-delivery",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract customer name, delivery date, and line items from the email body using Muntq AI.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"customer_name\": { \"type\": \"string\" },\n    \"delivery_date\": { \"type\": \"string\" },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"item_name\": { \"type\": \"string\" },\n          \"quantity\": { \"type\": \"number\" },\n          \"price\": { \"type\": \"number\" }\n        },\n        \"required\": [\"item_name\"]\n      }\n    }\n  },\n  \"required\": [\"customer_name\", \"delivery_date\", \"line_items\"]\n}",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:new-email-arrives-gmail/Message.Body}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "iterate-over-line-item",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Iterate over each line item in the extracted list.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "write-current-line-item",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Write the current line item, customer name, and delivery date as a new row in Google Sheets.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "values": [
+          [
+            "Customer Name",
+            "{{node:extract-customer-name-delivery/Intelligence.Result.customer_name}}"
+          ],
+          [
+            "Delivery Date",
+            "{{node:extract-customer-name-delivery/Intelligence.Result.delivery_date}}"
+          ],
+          [
+            "Line Item",
+            "{{node:iterate-over-line-item/Row_Number}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-email-arrives-gmail",
+      "to": "extract-customer-name-delivery",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-customer-name-delivery",
+      "to": "iterate-over-line-item",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "iterate-over-line-item",
+      "to": "write-current-line-item",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

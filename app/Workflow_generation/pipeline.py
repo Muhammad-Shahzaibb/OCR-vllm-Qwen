@@ -387,14 +387,33 @@ class WorkflowGenerationPipeline:
             state.get("workflow_graph"),
             payload,
         )
+        graph = state.get("workflow_graph")
+        kept, fill_ins = _split_fill_ins(
+            pruned,
+            dict(getattr(graph, "step_to_key", None) or {}),
+            payload,
+        )
         result = validate_workflow(
             payload,
             self.catalog,
             self.settings,
             analysis=state.get("analyzed_requirements"),
             plan=state.get("workflow_plan"),
-            unresolved=pruned,
+            unresolved=kept,
         )
+        if fill_ins:
+            from .schemas import ValidationIssue
+
+            result.warnings.extend(
+                ValidationIssue(
+                    code="FILL_IN_REQUIRED_INPUT",
+                    message=(
+                        "User-supplied value still needed (the workflow is otherwise "
+                        f"complete): {line}"
+                    ),
+                )
+                for line in fill_ins
+            )
         # A correction is useful only if it changes the deterministic failure
         # signature. This prevents repeated Qwen calls for the same defect.
         signature = "|".join(sorted(
@@ -663,7 +682,14 @@ _STEP_GAP_REPORT = re.compile(r"^Step '([^']+)' \(.*\) could not be resolved")
 _CONDITION_GAP_REPORT = re.compile(
     r"^Condition .* tests '([^']+)' .*branch rules were not configured\.$"
 )
+#: ``Condition 'results exists' …`` — the description the plan gave the test.
+_CONDITION_DESC = re.compile(r"^Condition '([^']*)'")
 _NODE_REF = re.compile(r"\{\{node:([A-Za-z0-9_.\-]+)/")
+
+
+def _slug(text: str) -> str:
+    """Node-key form of a description (``results exists`` → ``results-exists``)."""
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", str(text).lower())).strip("-")
 
 
 def _prune_satisfied_reports(
@@ -703,6 +729,23 @@ def _prune_satisfied_reports(
                 left = str(rule.get("left") or "")
                 tested.update(_NODE_REF.findall(left))
 
+    # Node keys whose branch rules are actually configured (an empty rule
+    # set does not count).  Reports are merged across correction rounds, so
+    # an early pass can emit "Condition 'results exists' … rules were not
+    # configured" that a later pass disproves by configuring exactly that
+    # test — the plan normally names the condition step after the condition
+    # itself, which is what the description↔key match relies on.
+    configured: set[str] = set()
+    for node in payload.get("nodes") or []:
+        config = node.get("config") or {}
+        groups = list(config.get("conditions") or []) + list(config.get("routes") or [])
+        for group in groups:
+            if not isinstance(group, dict):
+                continue
+            if group.get("rules") or group.get("conditions"):
+                configured.add(str(node.get("key") or ""))
+                break
+
     kept: list[str] = []
     for line in unresolved:
         step_match = _STEP_GAP_REPORT.match(line)
@@ -713,8 +756,133 @@ def _prune_satisfied_reports(
             src = cond_match.group(1)
             if src in tested or step_to_key.get(src) in tested:
                 continue  # the branch rules it claims are missing are configured
+        desc_match = _CONDITION_DESC.match(line)
+        if desc_match:
+            slug = _slug(desc_match.group(1))
+            if slug and any(
+                key == slug or key.endswith("-" + slug) for key in configured
+            ):
+                # The final document carries configured rules for this very
+                # condition; the line is a stale report from an earlier pass.
+                continue
         kept.append(line)
     return kept
+
+
+#: ``Node 'Save …' (s6) needs 'spreadsheetId', but nothing upstream …``
+_NEEDS_KEY_REPORT = re.compile(r"^Node '.*' \(([^)]+)\) needs (?:a value for )?'([^']+)'")
+#: ``s4: to`` — a configurator batch line naming only the step and the key.
+_STEP_KEY_REPORT = re.compile(r"^(s\d+):\s*([A-Za-z_][A-Za-z0-9_.\[\]]*)\s*$")
+#: Markers that prove a line reports a *structural* gap: something in the
+#: document itself is missing or unwired.  Such a line always stays unresolved.
+_GAP_MARKERS = (
+    "could not be resolved",
+    "no available node",
+    "none of the upstream outputs",
+    "nothing upstream produces",
+    "none of its outputs",
+    "declares no outputs",
+    "without naming which branch",
+    "no comparison value",
+    "branch rules were not configured",
+    "route rules were not configured",
+    "rule was not configured",
+    "has no resolved upstream step",
+    "there is nothing to wire",
+    "no workflow could be derived",
+    "step plan is empty",
+    "cannot be evaluated",
+    "no evaluable rule",
+    "capability",
+    "cannot be used",
+    "was dropped",
+    "missing step",
+    "likely required instead",
+    "not present in the plan",
+    "not present in any step",
+    "upstream mappings",
+)
+#: Markers that prove a line only asks the user for a *value* — a fill-in that
+#: leaves the workflow's shape intact.  Reported as a warning, never as an
+#: unresolved requirement (which would fail validation and block the draft).
+_FILLIN_MARKERS = (
+    "spreadsheet", "sheetname", "sheet name", "email address", "emailaddress",
+    "recipient", "service path", "servicepath", "endpoint", " url", "url ",
+    "credential", "api key", "apikey", "token", "account", "threshold",
+    "column name", "columnname", "fieldname", "field name", "redirecturl",
+    "mailbox", "specifictime", "recordkey", "entityset", "notifyemail",
+    "address", "subject", "template", "wording", "distribution list",
+    "contact details", "notification channel", "platform name",
+    "configuration", "is missing", "are missing", "missing for step",
+    "supply", "supplied", "fill-in", "left empty", "needs a value",
+    "logic for", "unclear", "details", "source or field", "only subject",
+    "assumed the platform", "must be supplied",
+    # prose fill-ins the analysis/planner emit for values the user owes
+    "email body", "message body", "body content", "sheet id", "sheets id",
+    "id or name", "id or location", "row values", "values to be added",
+    "form field", "filter conditions", "authentication", "definition of",
+    "definitions for", "definition or source", "identifier", "column mapping",
+    "field path", "path to the", "data values", "source or calculation",
+    "logging destination", "email application", "specific field",
+    "exact field", "source data", "value (", "values (", "column mapping",
+    "was assumed", "assumed based on", "not explicitly", "is not defined",
+    "not specified", "not explicitly defined", "not confirmed",
+    # "How the operations team should be notified (email, Slack, SMS, etc.)"
+    "should be notified", "be notified", "notified", "slack", "sms", "how the ",
+)
+
+
+def _split_fill_ins(
+    unresolved: list[str],
+    step_to_key: dict[str, str],
+    payload: dict[str, Any],
+) -> tuple[list[str], list[str]]:
+    """Split user-supplied *fill-ins* out of the unresolved requirements.
+
+    A value the user still has to supply (spreadsheet id, recipient, service
+    path …) does not make the document structurally incomplete, so it must not
+    fail validation — it is reported as a ``FILL_IN_REQUIRED_INPUT`` warning
+    instead.  Anything that reports a real gap in the document (an unresolvable
+    step, unwired branch rules, an unpairable data flow) stays unresolved.
+    """
+    if not unresolved:
+        return [], []
+    #: Node of the final document, keyed by plan step id.
+    key_to_step = {v: k for k, v in (step_to_key or {}).items()}
+    by_step: dict[str, dict[str, Any]] = {}
+    for node in payload.get("nodes") or []:
+        key = str(node.get("key") or "")
+        by_step[key_to_step.get(key, key)] = node
+
+    kept: list[str] = []
+    fill_ins: list[str] = []
+    for line in unresolved:
+        lowered = line.lower()
+        needs = _NEEDS_KEY_REPORT.match(line) or _STEP_KEY_REPORT.match(line)
+        if needs:
+            step_id, key = needs.group(1), needs.group(2)
+            #: ``conditions[0].rules[0].left`` — a structural key, never a value.
+            structural = "[" in key or "." in key
+            node = by_step.get(step_id)
+            if not structural and (
+                (node is not None and key in (node.get("config") or {}))
+                or _STEP_KEY_REPORT.match(line)
+            ):
+                # The key is present in the final document (blanked with an
+                # explicit fill-in note), or the configurator only refused to
+                # invent its value → the user owes a value, not a missing part.
+                fill_ins.append(line)
+                continue
+            kept.append(line)
+            continue
+        if any(marker in lowered for marker in _GAP_MARKERS):
+            kept.append(line)
+            continue
+        if line.strip().endswith("?") or any(marker in lowered for marker in _FILLIN_MARKERS):
+            fill_ins.append(line)
+            continue
+        kept.append(line)
+    return kept, fill_ins
 
 
 def _issue(code: str, message: str):

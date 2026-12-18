@@ -1,0 +1,308 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Gmail Attachment Batch Classification",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "morning-schedule",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Run each morning",
+      "config": {
+        "pollMode": "Every Day",
+        "pollHour": "8",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 8 * * *"
+      }
+    },
+    {
+      "key": "search-unread-mail",
+      "nodeTypeId": "gmail.get-email",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Find unread messages with attachments",
+      "credentialType": "google-oauth",
+      "config": {
+        "target": "Search",
+        "messageId": "",
+        "labels": "INBOX",
+        "sender": "",
+        "subject": "",
+        "search": "newer_than:1d has:attachment is:unread",
+        "readStatus": "Unread emails only",
+        "hasAttachment": true,
+        "includeSpamTrash": false,
+        "downloadAttachments": true,
+        "returnAll": true,
+        "limit": "100",
+        "receivedAfter": "",
+        "receivedBefore": ""
+      }
+    },
+    {
+      "key": "fan-out-attachments",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Create one item for every downloaded attachment",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const output = [];\nfor (const item of $input.all()) {\n  for (const [field, file] of Object.entries(item.binary ?? {})) {\n    output.push({\n      json: {\n        MessageId: item.json.Message?.Id ?? '',\n        Sender: item.json.Message?.From ?? '',\n        Subject: item.json.Message?.Subject ?? '',\n        AttachmentName: file.fileName ?? field,\n        OriginalBinaryField: field,\n      },\n      binary: { attachment_1: file },\n    });\n  }\n}\nreturn output;"
+      }
+    },
+    {
+      "key": "classify-attachment",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Classify each attachment with MUNTQ",
+      "note": "Connect and configure the MUNTQ AI provider. The Code step fans out all downloaded binary attachments.",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Extract (with AI)",
+        "attachmentKey": "attachment_1",
+        "sourceText": "",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"category\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"spreadsheet\",\n        \"pdf\",\n        \"image\",\n        \"document\",\n        \"other\"\n      ]\n    },\n    \"summary\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"category\",\n    \"summary\"\n  ],\n  \"additionalProperties\": false\n}",
+        "instruction": "Classify the attachment type. Use spreadsheet for CSV, XLS, or XLSX content. Give a brief summary without inventing fields not present.",
+        "failOnInvalidSchema": true
+      }
+    },
+    {
+      "key": "classification-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 4,
+      "x": 1360,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Save classifications and prepare one email",
+      "config": {
+        "routes": [
+          {
+            "label": "Log",
+            "conditions": []
+          },
+          {
+            "label": "Spreadsheet",
+            "conditions": []
+          },
+          {
+            "label": "Digest",
+            "conditions": []
+          }
+        ]
+      }
+    },
+    {
+      "key": "log-attachment-classification",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1680,
+      "y": 60,
+      "laneKey": "Log",
+      "name": "Save each classification",
+      "note": "Configure the classification log spreadsheet and headers.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Attachment Classifications",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "Message ID",
+            "{{node:fan-out-attachments/MessageId}}"
+          ],
+          [
+            "Sender",
+            "{{node:fan-out-attachments/Sender}}"
+          ],
+          [
+            "Subject",
+            "{{node:fan-out-attachments/Subject}}"
+          ],
+          [
+            "Attachment",
+            "{{node:fan-out-attachments/AttachmentName}}"
+          ],
+          [
+            "Classification",
+            "{{node:classify-attachment/Intelligence.Result.category}}"
+          ],
+          [
+            "Summary",
+            "{{node:classify-attachment/Intelligence.Result.summary}}"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "spreadsheet-check",
+      "nodeTypeId": "flow-control.if",
+      "position": 6,
+      "x": 2000,
+      "y": 220,
+      "laneKey": "Spreadsheet",
+      "name": "Is this attachment a spreadsheet?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify-attachment/Intelligence.Result.category}}",
+                "operator": "is equal to",
+                "right": "spreadsheet"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "key": "read-attached-spreadsheet",
+      "nodeTypeId": "transform.read-spreadsheet",
+      "position": 7,
+      "x": 2320,
+      "y": 380,
+      "laneKey": "true",
+      "name": "Read spreadsheet attachment rows",
+      "config": {
+        "binaryField": "attachment_1",
+        "sheetName": ""
+      }
+    },
+    {
+      "key": "summarize-spreadsheet-attachment",
+      "nodeTypeId": "code.run-code",
+      "position": 8,
+      "x": 2640,
+      "y": 380,
+      "laneKey": "true",
+      "name": "Count spreadsheet rows",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "return $input.all().map((item) => ({ ...item, json: { ...item.json, ParsedSpreadsheetRow: true } }));"
+      }
+    },
+    {
+      "key": "build-classification-digest",
+      "nodeTypeId": "code.run-code",
+      "position": 9,
+      "x": 2960,
+      "y": 540,
+      "laneKey": "Digest",
+      "name": "Build a single daily classification summary",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const rows = $input.all().map((item) => item.json);\nreturn [{ json: { Count: rows.length, Summary: rows.map((row) => `${row.AttachmentName}: ${row.Intelligence?.Result?.category} — ${row.Intelligence?.Result?.summary}`).join('\\n') } }];"
+      }
+    },
+    {
+      "key": "email-document-control",
+      "nodeTypeId": "gmail.send-message",
+      "position": 10,
+      "x": 3280,
+      "y": 540,
+      "laneKey": "Digest",
+      "name": "Email classification summary",
+      "note": "Replace the document control address.",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "document-control@example.com",
+        "subject": "Morning attachment classification summary",
+        "emailType": "Text",
+        "message": "{{node:build-classification-digest/Count}} attachment(s) classified:\n\n{{node:build-classification-digest/Summary}}",
+        "options": [],
+        "attachmentFields": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "morning-schedule",
+      "to": "search-unread-mail",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "search-unread-mail",
+      "to": "fan-out-attachments",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "fan-out-attachments",
+      "to": "classify-attachment",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "classify-attachment",
+      "to": "classification-router",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "classification-router",
+      "to": "log-attachment-classification",
+      "kind": "ROUTE",
+      "routeLabel": "Log",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "classification-router",
+      "to": "spreadsheet-check",
+      "kind": "ROUTE",
+      "routeLabel": "Spreadsheet",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "spreadsheet-check",
+      "to": "read-attached-spreadsheet",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "read-attached-spreadsheet",
+      "to": "summarize-spreadsheet-attachment",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "classification-router",
+      "to": "build-classification-digest",
+      "kind": "ROUTE",
+      "routeLabel": "Digest",
+      "routeOrder": 2,
+      "conditions": null
+    },
+    {
+      "from": "build-classification-digest",
+      "to": "email-document-control",
+      "kind": "MAIN",
+      "conditions": null
+    }
+  ]
+}

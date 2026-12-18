@@ -1,0 +1,182 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T09:00:00.000Z",
+  "name": "Document control attachment classification",
+  "nodes": [
+    {
+      "key": "daily",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Every morning at 8",
+      "config": {
+        "cron": "0 8 * * *",
+        "onError": "Stop scenario",
+        "pollHour": "8",
+        "pollMode": "Every Day",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "emails",
+      "nodeTypeId": "gmail.get-email",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Search: is:unread has:attachment newer_than:1d. Download attachments.",
+      "name": "Get unread emails with attachments",
+      "config": {},
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "classify",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Classify the attachment",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Classify file (with AI)",
+        "labels": "invoice,purchase_order,receipt,spreadsheet,report,other",
+        "attachmentKey": "",
+        "onError": "Stop scenario"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "is-sheet",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Is it a spreadsheet?",
+      "config": {
+        "conditions": [
+          {
+            "rules": [
+              {
+                "left": "{{node:classify/Intelligence.FileName}}",
+                "right": ".xlsx",
+                "operator": "contains"
+              }
+            ],
+            "combinator": "AND"
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "read-sheet",
+      "nodeTypeId": "transform.read-spreadsheet",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": "Reads the rows of the attached spreadsheet.",
+      "name": "Read the spreadsheet rows",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "row-a",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1780,
+      "y": 40,
+      "laneKey": "true",
+      "note": "Columns: file name, label, confidence, reason, email subject, sender.",
+      "name": "Save classification (spreadsheet)",
+      "config": {},
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "row-b",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 6,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "false",
+      "note": "Same columns as the other Save node.",
+      "name": "Save classification (other file)",
+      "config": {},
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "join",
+      "nodeTypeId": "flow-control.join",
+      "position": 7,
+      "x": 2120,
+      "y": 160,
+      "laneKey": "main",
+      "note": null,
+      "name": "Join both paths",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "aggregate",
+      "nodeTypeId": "transform.aggregate",
+      "position": 8,
+      "x": 2460,
+      "y": 160,
+      "laneKey": "main",
+      "note": "Collapses every attachment into one item so only one email is sent.",
+      "name": "Collect all classifications",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "summary",
+      "nodeTypeId": "gmail.send-message",
+      "position": 9,
+      "x": 2800,
+      "y": 160,
+      "laneKey": "main",
+      "note": null,
+      "name": "Email the summary to document control",
+      "config": {
+        "cc": "",
+        "to": "document.control@example.com",
+        "bcc": "",
+        "message": "Today's attachment classification is done. Every attachment was saved as a row in the classification sheet.",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Daily document classification summary",
+        "emailType": "Text",
+        "tableFrom": "",
+        "senderName": "",
+        "simplifyJson": false,
+        "tableColumns": "",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    { "from": "daily", "to": "emails", "kind": "MAIN", "routeLabel": null, "routeOrder": null, "conditions": null },
+    { "from": "emails", "to": "classify", "kind": "MAIN", "routeLabel": null, "routeOrder": null, "conditions": null },
+    { "from": "classify", "to": "is-sheet", "kind": "MAIN", "routeLabel": null, "routeOrder": null, "conditions": null },
+    { "from": "is-sheet", "to": "read-sheet", "kind": "ROUTE", "routeLabel": "true", "routeOrder": 0, "conditions": null },
+    { "from": "is-sheet", "to": "row-b", "kind": "ROUTE", "routeLabel": "false", "routeOrder": 1, "conditions": null },
+    { "from": "read-sheet", "to": "row-a", "kind": "MAIN", "routeLabel": null, "routeOrder": null, "conditions": null },
+    { "from": "row-a", "to": "join", "kind": "MAIN", "routeLabel": null, "routeOrder": null, "conditions": null },
+    { "from": "row-b", "to": "join", "kind": "MAIN", "routeLabel": null, "routeOrder": null, "conditions": null },
+    { "from": "join", "to": "aggregate", "kind": "MAIN", "routeLabel": null, "routeOrder": null, "conditions": null },
+    { "from": "aggregate", "to": "summary", "kind": "MAIN", "routeLabel": null, "routeOrder": null, "conditions": null }
+  ],
+  "credentialsRemoved": []
+}

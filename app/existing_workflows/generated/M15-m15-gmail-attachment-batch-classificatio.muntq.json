@@ -1,0 +1,222 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:29:23.709Z",
+  "name": "PROMPT_SUITE M15 — M15 — Gmail Attachment Batch Classification",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "schedule",
+      "nodeTypeId": "gmail.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow on a schedule",
+      "config": {
+        "pollMode": "Every Day",
+        "labels": [
+          "INBOX"
+        ],
+        "readStatus": "Unread emails only",
+        "hasAttachment": true,
+        "downloadAttachments": false,
+        "markAsRead": false,
+        "pollMinute": "0",
+        "pollHour": "9",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 9 * * *"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "search-unread-emails-last",
+      "nodeTypeId": "gmail.get-email",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Search for unread emails from the last 24 hours that have attachments",
+      "config": {
+        "target": "Search",
+        "readStatus": "Unread emails only",
+        "hasAttachment": true,
+        "limit": "25",
+        "downloadAttachments": true
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "classify-attachment-muntq-ai",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Classify each attachment using MUNTQ AI",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Classify file (with AI)",
+        "failOnInvalidSchema": true,
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "classification-equals-spreadsheet",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "classification equals spreadsheet",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify-attachment-muntq-ai/Intelligence.Result.label}}",
+                "operator": "is equal to",
+                "right": "spreadsheet"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "read-spreadsheet-rows-attachments",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Read the spreadsheet rows for attachments classified as spreadsheets",
+      "config": {
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100",
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "merge-spreadsheet-extraction-branch",
+      "nodeTypeId": "flow-control.join",
+      "position": 5,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Merge the spreadsheet extraction branch and the direct path",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "save-classification-row-google",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 6,
+      "x": 2120,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Save each classification as a row in Google Sheets",
+      "config": {
+        "operation": "Classify file (with AI)",
+        "inputType": "File / attachment",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-summary-email-document",
+      "nodeTypeId": "gmail.send-message",
+      "position": 7,
+      "x": 2460,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Send a summary email to the document control team",
+      "config": {
+        "emailType": "Text",
+        "to": "",
+        "subject": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "schedule",
+      "to": "search-unread-emails-last",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "search-unread-emails-last",
+      "to": "classify-attachment-muntq-ai",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-attachment-muntq-ai",
+      "to": "classification-equals-spreadsheet",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classification-equals-spreadsheet",
+      "to": "read-spreadsheet-rows-attachments",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "classification-equals-spreadsheet",
+      "to": "merge-spreadsheet-extraction-branch",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "read-spreadsheet-rows-attachments",
+      "to": "merge-spreadsheet-extraction-branch",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "merge-spreadsheet-extraction-branch",
+      "to": "save-classification-row-google",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "save-classification-row-google",
+      "to": "send-summary-email-document",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

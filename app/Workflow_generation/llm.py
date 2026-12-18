@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, TypeVar
+from typing import Any, TypeVar, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
 
@@ -158,6 +158,36 @@ class StructuredLLM:
             )
             try:
                 data = extract_json_object(payload_text)
+                # The model sometimes emits the payload list itself instead of
+                # the envelope (M18: a bare [{"id": "s1", ...}] for the abstract
+                # plan).  When the elements fit the plan envelope's list field,
+                # that list IS the value — accept the shape instead of burning
+                # the repair round-trip on a rejection the model then answers
+                # with an empty envelope.  Only the two known plan envelopes
+                # are recognised; any other schema keeps the strict behaviour.
+                if isinstance(data, list) and data and all(
+                    isinstance(item, dict) for item in data
+                ):
+                    for name in ("steps", "nodes"):
+                        field = schema_model.model_fields.get(name)
+                        if field is None:
+                            continue
+                        annotation = field.annotation
+                        if get_origin(annotation) is not list:
+                            continue
+                        item_model = get_args(annotation)[0]
+                        if not (
+                            isinstance(item_model, type)
+                            and issubclass(item_model, BaseModel)
+                        ):
+                            continue
+                        try:
+                            for item in data:
+                                item_model.model_validate(item)
+                        except ValidationError:
+                            continue
+                        data = {name: data}
+                        break
                 return schema_model.model_validate(data)
             except (ValueError, ValidationError) as exc:
                 last_error = str(exc)

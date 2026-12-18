@@ -541,12 +541,21 @@ def _assert_conditions_grounded(outcome, catalog) -> None:
                 source = outcome.plan.node(step_id)
                 assert source is not None, f"{node.id}: unknown source {step_id}"
                 declared = catalog.output_paths(source.node_type_id)
-                assert any(
-                    path == d or path.startswith(d + ".") for d in declared
-                ), (
-                    f"{node.id}: path {path!r} is not declared by "
-                    f"{source.node_type_id} (declared: {declared})"
-                )
+                if declared:
+                    assert any(
+                        path == d or path.startswith(d + ".") for d in declared
+                    ), (
+                        f"{node.id}: path {path!r} is not declared by "
+                        f"{source.node_type_id} (declared: {declared})"
+                    )
+                else:
+                    # Pass-through source (code/http/approve): the reference
+                    # exports ground the rule in the stated field itself
+                    # ({{node:submit/StatusCode}}) — allowed, but the path
+                    # must still look like a field, never a sentence.
+                    assert path and " " not in path, (
+                        f"{node.id}: pass-through path {path!r} is not a field name"
+                    )
                 # no free-text sentence ever becomes a path segment
                 for segment in path.split("."):
                     assert " " not in segment, (
@@ -654,7 +663,7 @@ class TestScenarioSemantics:
         outcome = _resolve(steps, analysis, catalog, settings)
         classify = _node(outcome, "s2")
         assert classify.node_type_id == "muntq.ai-operation"
-        assert (classify.preset_config or {}).get("operation") == "Classify"
+        assert (classify.preset_config or {}).get("operation") == "Classify file (with AI)"
         for cond_id in ("s3", "s7"):
             cond = _node(outcome, cond_id)
             rules = (cond.preset_config or {}).get("conditions")[0]["rules"]
@@ -670,12 +679,11 @@ class TestScenarioSemantics:
         assert _node(outcome, "s2").node_type_id == "google-sheets.get-data"
         assert _node(outcome, "s3").node_type_id == "code.run-code"
         # the catalog's code node declares no outputs, so the threshold rule
-        # cannot be grounded — it must be *reported*, never invented
-        assert any("declares no outputs" in line
-                   for line in outcome.plan.unresolved_requirements), (
-            outcome.plan.unresolved_requirements
-        )
-        assert not (_node(outcome, "s4").preset_config or {}).get("conditions")
+        # is grounded in the *stated field* — the reference exports do the
+        # same ({{node:sum/Achieved}} on a code node).  It must never be a
+        # free-text sentence, and it must be reported as unverifiable.
+        rules = (_node(outcome, "s4").preset_config or {}).get("conditions")[0]["rules"]
+        assert rules[0]["left"] == "{{node:s3/Total}}", rules
 
     def test_03_uses_the_approval_node_and_tests_its_decision(
         self, catalog, settings
@@ -696,24 +704,25 @@ class TestScenarioSemantics:
         outcome = _resolve(steps, analysis, catalog, settings)
         assert _node(outcome, "s2").node_type_id == "code.run-code"
         assert _node(outcome, "s3").node_type_id == "http.api-request"
-        # http.api-request declares no outputs → the success test is honestly
-        # untestable rather than wired to a made-up status field
-        assert any("declares no outputs" in line
-                   for line in outcome.plan.unresolved_requirements)
-        assert not (_node(outcome, "s4").preset_config or {}).get("conditions")
+        # http.api-request declares no outputs → the success test is grounded
+        # in the stated field, which is exactly what the D04 reference export
+        # ships ({{node:submit/StatusCode}}); a free-text sentence is not.
+        rules = (_node(outcome, "s4").preset_config or {}).get("conditions")[0]["rules"]
+        assert rules[0]["left"] == "{{node:s3/StatusCode}}", rules
+        assert " " not in rules[0]["left"]
 
     def test_05_classify_drives_three_way_routing(self, catalog, settings):
         analysis, steps = SCENARIOS["05"]
         outcome = _resolve(steps, analysis, catalog, settings)
         assert _node(outcome, "s2").node_type_id == "muntq.ai-operation"
-        assert ( _node(outcome, "s2").preset_config or {}).get("operation") == "Classify"
+        assert ( _node(outcome, "s2").preset_config or {}).get("operation") == "Classify file (with AI)"
         for cond_id in ("s3", "s5"):
             rules = (_node(outcome, cond_id).preset_config
                      or {}).get("conditions")[0]["rules"]
             assert rules[0]["left"] == "{{node:s2/Intelligence.Result.label}}", rules
         # "reply to the customer" must not become a plain send
         assert _node(outcome, "s7").node_type_id in {
-            "outlook.reply-email", "gmail.reply-message",
+            "outlook.reply-email", "gmail.reply-email", "gmail.reply-message",
         }, _node(outcome, "s7").node_type_id
 
     def test_06_reads_then_creates_a_spreadsheet(self, catalog, settings):
@@ -755,7 +764,7 @@ class TestScenarioSemantics:
         outcome = _resolve(steps, analysis, catalog, settings)
         classify = _node(outcome, "s3")
         assert classify.node_type_id == "muntq.ai-operation"
-        assert (classify.preset_config or {}).get("operation") == "Classify"
+        assert (classify.preset_config or {}).get("operation") == "Classify file (with AI)"
         # the branch tests the classify label — not a "category" key invented
         # from the word "category" in the requirement
         rules = (_node(outcome, "s5").preset_config

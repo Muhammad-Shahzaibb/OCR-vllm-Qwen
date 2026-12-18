@@ -1,0 +1,347 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Delayed Approval with Scheduled Reminder — Travel Request",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "travel-form",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Submit a travel request",
+      "config": {
+        "title": "Travel request",
+        "path": "travel-request",
+        "intro": "Submit travel details for manager review.",
+        "fields": [
+          {
+            "label": "Requester",
+            "type": "Short text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "RequesterEmail",
+            "type": "Email",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Department",
+            "type": "Short text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Destination",
+            "type": "Short text",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "StartDate",
+            "type": "Date",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "EndDate",
+            "type": "Date",
+            "required": true,
+            "options": []
+          },
+          {
+            "label": "Purpose",
+            "type": "Long text",
+            "required": true,
+            "options": []
+          }
+        ],
+        "buttonLabel": "Submit request",
+        "afterSubmit": "Show a message",
+        "message": "Your travel request has been submitted for review.",
+        "options": []
+      }
+    },
+    {
+      "key": "extract-travel-request",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Extract travel request details",
+      "note": "Connect and configure the MUNTQ AI provider before running.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "sourceText": "Requester: {{node:travel-form/Form.Requester}}. Email: {{node:travel-form/Form.RequesterEmail}}. Department: {{node:travel-form/Form.Department}}. Destination: {{node:travel-form/Form.Destination}}. Dates: {{node:travel-form/Form.StartDate}} to {{node:travel-form/Form.EndDate}}. Purpose: {{node:travel-form/Form.Purpose}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"requesterName\": {\n      \"type\": \"string\"\n    },\n    \"requesterEmail\": {\n      \"type\": \"string\"\n    },\n    \"department\": {\n      \"type\": \"string\"\n    },\n    \"destination\": {\n      \"type\": \"string\"\n    },\n    \"startDate\": {\n      \"type\": \"string\"\n    },\n    \"endDate\": {\n      \"type\": \"string\"\n    },\n    \"purpose\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"requesterName\",\n    \"requesterEmail\",\n    \"department\",\n    \"destination\",\n    \"startDate\",\n    \"endDate\",\n    \"purpose\"\n  ],\n  \"additionalProperties\": false\n}",
+        "instruction": "Extract the supplied values faithfully. Do not infer missing dates or departments.",
+        "failOnInvalidSchema": true
+      }
+    },
+    {
+      "key": "stamp-travel-request",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Stamp request time and status",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "return $input.all().map((item) => ({\n  ...item,\n  json: { ...item.json, CreatedAt: new Date().toISOString(), Status: 'Pending', ReminderSent: 'No' },\n}));"
+      }
+    },
+    {
+      "key": "log-travel-approval",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Record pending request for reminders",
+      "note": "Configure the tracker spreadsheet and create the listed header columns.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Travel Approvals",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          ["Requester", "{{node:extract-travel-request/Intelligence.Result.requesterName}}"],
+          ["RequesterEmail", "{{node:travel-form/Form.RequesterEmail}}"],
+          ["Department", "{{node:extract-travel-request/Intelligence.Result.department}}"],
+          ["Destination", "{{node:extract-travel-request/Intelligence.Result.destination}}"],
+          ["StartDate", "{{node:extract-travel-request/Intelligence.Result.startDate}}"],
+          ["EndDate", "{{node:extract-travel-request/Intelligence.Result.endDate}}"],
+          ["Purpose", "{{node:extract-travel-request/Intelligence.Result.purpose}}"],
+          ["ApproverEmail", "approver@example.com"],
+          ["CreatedAt", "{{node:stamp-travel-request/CreatedAt}}"],
+          ["Status", "Pending"],
+          ["ReminderSent", "No"]
+        ]
+      }
+    },
+    {
+      "key": "travel-approval",
+      "nodeTypeId": "flow-control.approval",
+      "position": 4,
+      "x": 1360,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Wait for manager decision",
+      "note": "Approval pauses this run until a reviewer decides. The platform cannot run a two-day reminder concurrently in this same paused execution; use the companion reminder scenario.",
+      "config": {
+        "approvalScope": "Each item",
+        "notifyEmail": "approver@example.com",
+        "approvalMessage": "Travel request from {{node:extract-travel-request/Intelligence.Result.requesterName}} to {{node:extract-travel-request/Intelligence.Result.destination}}.",
+        "approvalFields": "Department = {{node:extract-travel-request/Intelligence.Result.department}}\nDates = {{node:extract-travel-request/Intelligence.Result.startDate}} to {{node:extract-travel-request/Intelligence.Result.endDate}}\nPurpose = {{node:extract-travel-request/Intelligence.Result.purpose}}"
+      }
+    },
+    {
+      "key": "travel-approved",
+      "nodeTypeId": "flow-control.if",
+      "position": 5,
+      "x": 1680,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Was the request approved?",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:travel-approval/Approval.Decision}}",
+                "operator": "is equal to",
+                "right": "approved"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "key": "add-approved-travel",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 6,
+      "x": 2000,
+      "y": 60,
+      "laneKey": "true",
+      "name": "Add approved request to travel sheet",
+      "note": "Configure the approved-travel spreadsheet and header columns.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Travel Requests",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          ["Requester", "{{node:extract-travel-request/Intelligence.Result.requesterName}}"],
+          ["Email", "{{node:travel-form/Form.RequesterEmail}}"],
+          ["Department", "{{node:extract-travel-request/Intelligence.Result.department}}"],
+          ["Destination", "{{node:extract-travel-request/Intelligence.Result.destination}}"],
+          ["StartDate", "{{node:extract-travel-request/Intelligence.Result.startDate}}"],
+          ["EndDate", "{{node:extract-travel-request/Intelligence.Result.endDate}}"],
+          ["Purpose", "{{node:extract-travel-request/Intelligence.Result.purpose}}"]
+        ]
+      }
+    },
+    {
+      "key": "mark-travel-approved",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 7,
+      "x": 2320,
+      "y": 60,
+      "laneKey": "true",
+      "name": "Mark tracker row approved",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Travel Approvals",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "rowNumber": "{{node:log-travel-approval/Row_Number}}",
+        "values": [["Status", "Approved"]]
+      }
+    },
+    {
+      "key": "notify-traveler-approved",
+      "nodeTypeId": "gmail.send-message",
+      "position": 8,
+      "x": 2640,
+      "y": 60,
+      "laneKey": "true",
+      "name": "Notify requester of approval",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "{{node:travel-form/Form.RequesterEmail}}",
+        "subject": "Your travel request was approved",
+        "emailType": "Text",
+        "message": "Your travel request to {{node:extract-travel-request/Intelligence.Result.destination}} was approved.",
+        "options": [],
+        "attachmentFields": ""
+      }
+    },
+    {
+      "key": "mark-travel-rejected",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 9,
+      "x": 2960,
+      "y": 220,
+      "laneKey": "false",
+      "name": "Mark tracker row rejected",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Travel Approvals",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "rowNumber": "{{node:log-travel-approval/Row_Number}}",
+        "values": [["Status", "Rejected"]]
+      }
+    },
+    {
+      "key": "notify-traveler-rejected",
+      "nodeTypeId": "gmail.send-message",
+      "position": 10,
+      "x": 3280,
+      "y": 220,
+      "laneKey": "false",
+      "name": "Notify requester of rejection",
+      "credentialType": "google-oauth",
+      "config": {
+        "to": "{{node:travel-form/Form.RequesterEmail}}",
+        "subject": "Your travel request was not approved",
+        "emailType": "Text",
+        "message": "Your travel request to {{node:extract-travel-request/Intelligence.Result.destination}} was not approved. The current approval feature does not provide a rejection-reason field; please contact the approver for details.",
+        "options": [],
+        "attachmentFields": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "travel-form",
+      "to": "extract-travel-request",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "extract-travel-request",
+      "to": "stamp-travel-request",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "stamp-travel-request",
+      "to": "log-travel-approval",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "log-travel-approval",
+      "to": "travel-approval",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "travel-approval",
+      "to": "travel-approved",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "travel-approved",
+      "to": "add-approved-travel",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "add-approved-travel",
+      "to": "mark-travel-approved",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "mark-travel-approved",
+      "to": "notify-traveler-approved",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "travel-approved",
+      "to": "mark-travel-rejected",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "mark-travel-rejected",
+      "to": "notify-traveler-rejected",
+      "kind": "MAIN",
+      "conditions": null
+    }
+  ]
+}

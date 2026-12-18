@@ -1,0 +1,326 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-16T07:27:18.542Z",
+  "name": "Priority Order Router with Parallel Fulfillment",
+  "nodes": [
+    {
+      "key": "order-webhook",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Expected JSON body: orderId, customerId, and any fields required by your CRM/SAP systems.",
+      "name": "Receive a new order",
+      "config": {
+        "method": "POST",
+        "options": [],
+        "rawBody": false,
+        "ignoreBots": true,
+        "acceptFiles": false,
+        "ipAllowlist": "",
+        "responseCode": "202 Accepted",
+        "requireHeaders": []
+      },
+      "credentialType": null
+    },
+    {
+      "key": "crm-tier",
+      "nodeTypeId": "http.api-request",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "note": "JSONPlaceholder returns a synthetic customer profile for smoke testing. Replace this URL and configure CRM authentication for production.",
+      "name": "Fetch account tier from CRM",
+      "config": {
+        "url": "https://jsonplaceholder.typicode.com/users/{{node:order-webhook/Body.customerId}}",
+        "method": "GET",
+        "headers": [],
+        "options": [
+          "includeResponse"
+        ],
+        "rawBody": "{}",
+        "bodyMode": "Key / Value",
+        "maxPages": "20",
+        "queryRows": [],
+        "pagination": "No",
+        "timeoutSeconds": "30",
+        "includeResponse": true
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "normalize-tier",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "note": "For the public demo API only, synthetic customer IDs map deterministically to tiers. Replace this mapping with the tier field returned by your CRM.",
+      "name": "Normalize the account tier",
+      "config": {
+        "mode": "Run Once for All Items",
+        "jsCode": "return $input.all().map((item) => {\n  const profile = item.json.Response?.Body ?? {};\n  const raw = String(profile.accountTier ?? '').toLowerCase();\n  const customerId = Number(profile.id ?? item.json.Body?.customerId);\n  const tierBucket = raw === 'gold' || raw === 'silver'\n    ? raw\n    : customerId % 3 === 0 ? 'gold' : customerId % 3 === 1 ? 'silver' : 'manual';\n  return { ...item, json: { ...item.json, TierBucket: tierBucket } };\n});",
+        "language": "JavaScript"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "tier-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Route by account tier",
+      "config": {
+        "routes": [
+          {
+            "label": "Gold",
+            "conditions": [
+              {
+                "rules": [
+                  {
+                    "left": "{{node:normalize-tier/TierBucket}}",
+                    "right": "gold",
+                    "operator": "is equal to"
+                  }
+                ],
+                "combinator": "AND"
+              }
+            ]
+          },
+          {
+            "label": "Silver",
+            "conditions": [
+              {
+                "rules": [
+                  {
+                    "left": "{{node:normalize-tier/TierBucket}}",
+                    "right": "silver",
+                    "operator": "is equal to"
+                  }
+                ],
+                "combinator": "AND"
+              }
+            ]
+          },
+          {
+            "label": "Manual",
+            "conditions": [
+              {
+                "rules": [
+                  {
+                    "left": "{{node:normalize-tier/TierBucket}}",
+                    "right": "manual",
+                    "operator": "is equal to"
+                  }
+                ],
+                "combinator": "AND"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "orders-join",
+      "nodeTypeId": "flow-control.join",
+      "position": 7,
+      "x": 1900,
+      "y": 117,
+      "laneKey": "main",
+      "note": null,
+      "name": "Join fulfillment paths",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "notify-operations",
+      "nodeTypeId": "gmail.send-message",
+      "position": 8,
+      "x": 2259,
+      "y": 123,
+      "laneKey": "main",
+      "note": "Replace the recipient and connect the mailbox.",
+      "name": "Email operations summary",
+      "config": {
+        "to": "operations@yopmail.com",
+        "message": "Order {{node:order-webhook/Body.orderId}} for customer {{node:order-webhook/Body.customerId}} was routed as {{node:normalize-tier/TierBucket}}. Check the branch result for processing details.",
+        "options": [],
+        "subject": "Order {{node:order-webhook/Body.orderId}} processing summary",
+        "emailType": "Text",
+        "attachmentFields": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "create-expedited-order",
+      "nodeTypeId": "sap.system",
+      "position": 4,
+      "x": 1468,
+      "y": -27,
+      "laneKey": "Gold",
+      "note": "Confirm the service, entity set, and required SAP fields with your SAP administrator.",
+      "name": "Create expedited SAP order",
+      "config": {
+        "record": "{\n  \"SalesOrderType\": \"OR\",\n  \"SoldToParty\": \"{{node:order-webhook/Body.customerId}}\",\n  \"PurchaseOrderByCustomer\": \"{{node:order-webhook/Body.orderId}}\"\n}",
+        "options": [],
+        "skipCsrf": false,
+        "entitySet": "A_SalesOrder",
+        "operation": "Create record",
+        "recordKey": "",
+        "odataService": "API_SALES_ORDER_SRV"
+      },
+      "credentialType": "sap"
+    },
+    {
+      "key": "log-silver-order",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1470,
+      "y": 150,
+      "laneKey": "Silver",
+      "note": "Set the Order Log spreadsheet ID and create matching header columns.",
+      "name": "Log silver-tier order",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Order ID",
+            "{{node:order-webhook/Body.orderId}}"
+          ],
+          [
+            "Customer ID",
+            "{{node:order-webhook/Body.customerId}}"
+          ],
+          [
+            "Tier",
+            "silver"
+          ],
+          [
+            "Status",
+            "Logged"
+          ]
+        ],
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "sheetName": "Order Log",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1ClA5LqwxyiBwz5JVubR68zd69DK8xJlqeeX7hGbPVwY"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "manual-order-approval",
+      "nodeTypeId": "flow-control.approval",
+      "position": 6,
+      "x": 1497,
+      "y": 337,
+      "laneKey": "Manual",
+      "note": "Replace the reviewer address. The run pauses on this route until a decision is recorded.",
+      "name": "Request manual approval",
+      "config": {
+        "notifyEmail": "approver@yopmail.com",
+        "approvalScope": "Entire batch",
+        "approvalFields": "Tier=TierBucket\nOrder={{node:order-webhook/Body.orderId}}\nCustomer={{node:order-webhook/Body.customerId}}",
+        "approvalMessage": "Review order {{node:order-webhook/Body.orderId}} for customer {{node:order-webhook/Body.customerId}}."
+      },
+      "credentialType": null
+    }
+  ],
+  "edges": [
+    {
+      "from": "order-webhook",
+      "to": "crm-tier",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "crm-tier",
+      "to": "normalize-tier",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "normalize-tier",
+      "to": "tier-router",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "tier-router",
+      "to": "create-expedited-order",
+      "kind": "ROUTE",
+      "routeLabel": "Gold",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "tier-router",
+      "to": "log-silver-order",
+      "kind": "ROUTE",
+      "routeLabel": "Silver",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "tier-router",
+      "to": "manual-order-approval",
+      "kind": "ROUTE",
+      "routeLabel": "Manual",
+      "routeOrder": 2,
+      "conditions": null
+    },
+    {
+      "from": "create-expedited-order",
+      "to": "orders-join",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "log-silver-order",
+      "to": "orders-join",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "manual-order-approval",
+      "to": "orders-join",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "orders-join",
+      "to": "notify-operations",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": [
+    {
+      "nodeKey": "crm-tier",
+      "keys": [
+        "authType"
+      ]
+    }
+  ]
+}

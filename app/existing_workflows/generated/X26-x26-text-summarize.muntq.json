@@ -1,0 +1,145 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T10:31:55.581Z",
+  "name": "PROMPT_SUITE X26 — X26 — Text · Summarize",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "daily-schedule-9-am",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow on a daily schedule at 9 am",
+      "config": {
+        "pollMode": "Every Day",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 9 * * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "fetch-newest-unread-email",
+      "nodeTypeId": "gmail.get-email",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Fetch the newest unread email",
+      "config": {
+        "target": "Search",
+        "readStatus": "Unread emails only",
+        "hasAttachment": false,
+        "includeSpamTrash": false,
+        "returnAll": false,
+        "limit": "1",
+        "downloadAttachments": false
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "summarize-email-body-three",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Summarize the email body in three sentences using Muntq AI",
+      "config": {
+        "inputType": "Text",
+        "operation": "Summarize (with AI)",
+        "instruction": "Summarize the provided email body in exactly three sentences.",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:fetch-newest-unread-email/Message.Body}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "reply-same-email-thread",
+      "nodeTypeId": "gmail.reply-email",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Reply to the same email thread with the summary",
+      "config": {
+        "body": "{{node:summarize-email-body-three/Intelligence.Result}}",
+        "replyToSenderOnly": true,
+        "options": [],
+        "emailType": "Text",
+        "saveAsDraft": false,
+        "messageId": "{{node:fetch-newest-unread-email/Message.Id}}"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "append-current-date-summary",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Append the current date and the summary text as a new row in the digest sheet",
+      "config": {
+        "headers": "Yes",
+        "values": [
+          [
+            "Date",
+            "{{node:daily-schedule-9-am/Schedule.RunAt}}"
+          ],
+          [
+            "Summary",
+            "{{node:summarize-email-body-three/Intelligence.Result}}"
+          ]
+        ],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "daily-schedule-9-am",
+      "to": "fetch-newest-unread-email",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "fetch-newest-unread-email",
+      "to": "summarize-email-body-three",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "summarize-email-body-three",
+      "to": "reply-same-email-thread",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "summarize-email-body-three",
+      "to": "append-current-date-summary",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

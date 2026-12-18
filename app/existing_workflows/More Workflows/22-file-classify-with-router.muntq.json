@@ -1,0 +1,295 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T11:25:55.355Z",
+  "name": "File - Classify with Router",
+  "nodes": [
+    {
+      "key": "pdf-mail",
+      "nodeTypeId": "outlook.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Watches Outlook for PDF attachments.",
+      "name": "PDF attachment email",
+      "config": {
+        "cron": "0 */2 * * *",
+        "folder": "Inbox",
+        "output": "Simplified",
+        "sender": "",
+        "onError": "Stop scenario",
+        "subject": "",
+        "pollHour": "9",
+        "pollMode": "Every Minute",
+        "maxEmails": "10",
+        "triggerOn": "Message Received",
+        "markAsRead": false,
+        "pollMinute": "0",
+        "readStatus": "Unread emails only",
+        "pollWeekday": "Monday",
+        "outputFields": "id,subject,from,receivedDateTime",
+        "hasAttachment": true,
+        "pollDayOfMonth": "1",
+        "attachmentTypes": [
+          "application/pdf"
+        ],
+        "downloadAttachments": true,
+        "includeAttachmentNames": true
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "classify-file",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Classifies the PDF as invoice, purchase order or receipt.",
+      "name": "Classify PDF",
+      "config": {
+        "onError": "Stop scenario",
+        "inputType": "File / attachment",
+        "operation": "Classify file (with AI)",
+        "attachmentKey": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "low-confidence-if",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Low-confidence files and receipts go to account-manager review.",
+      "name": "Needs review?",
+      "config": {
+        "onError": "Stop scenario",
+        "conditions": [
+          {
+            "rules": [
+              {
+                "left": "{{node:classify-file/Intelligence.Result.confidence}}",
+                "right": "0.8",
+                "operator": "is less than"
+              }
+            ],
+            "combinator": "AND"
+          },
+          {
+            "rules": [
+              {
+                "left": "{{node:classify-file/Intelligence.Result.label}}",
+                "right": "receipt",
+                "operator": "is equal to"
+              }
+            ],
+            "combinator": "AND"
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "invoice-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1435,
+      "y": 192,
+      "laneKey": "Invoice",
+      "note": "Adds invoices to the accounts-payable tab.",
+      "name": "Add invoice to AP sheet",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Label",
+            "{{node:classify-file/Intelligence.Result.label}}"
+          ],
+          [
+            "Confidence",
+            "{{node:classify-file/Intelligence.Result.confidence}}"
+          ],
+          [
+            "Reason",
+            "{{node:classify-file/Intelligence.Result.reason}}"
+          ],
+          [
+            "File Name",
+            "{{node:classify-file/Intelligence.FileName}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "accounts-payable",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "purchase-order-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 6,
+      "x": 1440,
+      "y": 440,
+      "laneKey": "Purchase order",
+      "note": "Adds purchase orders to the procurement tab.",
+      "name": "Add PO to procurement sheet",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Label",
+            "{{node:classify-file/Intelligence.Result.label}}"
+          ],
+          [
+            "Confidence",
+            "{{node:classify-file/Intelligence.Result.confidence}}"
+          ],
+          [
+            "Reason",
+            "{{node:classify-file/Intelligence.Result.reason}}"
+          ],
+          [
+            "File Name",
+            "{{node:classify-file/Intelligence.FileName}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "procurement",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "document-router",
+      "nodeTypeId": "flow-control.router",
+      "position": 4,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "false",
+      "note": "Routes confident invoices and purchase orders.",
+      "name": "Route by document label",
+      "config": {
+        "routes": [
+          {
+            "label": "Invoice",
+            "conditions": [
+              {
+                "rules": [
+                  {
+                    "left": "{{node:classify-file/Intelligence.Result.label}}",
+                    "right": "Invoice",
+                    "operator": "is equal to"
+                  }
+                ],
+                "combinator": "AND"
+              }
+            ]
+          },
+          {
+            "label": "Purchase order",
+            "conditions": [
+              {
+                "rules": [
+                  {
+                    "left": "{{node:classify-file/Intelligence.Result.label}}",
+                    "right": "Purchase Order",
+                    "operator": "is equal to"
+                  }
+                ],
+                "combinator": "AND"
+              }
+            ]
+          }
+        ],
+        "onError": "Stop scenario"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "review-label",
+      "nodeTypeId": "outlook.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": -80,
+      "laneKey": "true",
+      "note": "Emails the low-confidence label to the account manager.",
+      "name": "Email account manager",
+      "config": {
+        "cc": "",
+        "to": "zayan.ali@qbscocloud.net",
+        "bcc": "",
+        "message": "A PDF classification needs a second look.<br><br>Label: {{node:classify-file/Intelligence.Result.label}}<br>Confidence: {{node:classify-file/Intelligence.Result.confidence}}<br>Reason: {{node:classify-file/Intelligence.Result.reason}}",
+        "onError": "Stop scenario",
+        "options": [],
+        "replyTo": "",
+        "subject": "Review low-confidence PDF label",
+        "emailType": "HTML",
+        "retryOnFail": true,
+        "saveAsDraft": false,
+        "attachmentFields": ""
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "pdf-mail",
+      "to": "classify-file",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-file",
+      "to": "low-confidence-if",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "low-confidence-if",
+      "to": "review-label",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "low-confidence-if",
+      "to": "document-router",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "document-router",
+      "to": "invoice-sheet",
+      "kind": "ROUTE",
+      "routeLabel": "Invoice",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "document-router",
+      "to": "purchase-order-sheet",
+      "kind": "ROUTE",
+      "routeLabel": "Purchase order",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

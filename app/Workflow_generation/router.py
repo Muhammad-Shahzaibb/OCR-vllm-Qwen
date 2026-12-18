@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 
 from ..auth import require_ai_node_api_key
 from .config import get_workflow_settings
+from .examples import example_files
 from .pipeline import get_pipeline
 from .schemas import (
     CatalogStatusResponse,
@@ -188,7 +189,10 @@ async def workflow_catalog_status() -> CatalogStatusResponse:
     examples: list[str] = []
     examples_dir = settings.examples_dir
     if examples_dir.exists():
-        examples = sorted(p.name for p in examples_dir.glob("*.muntq.json"))
+        examples = sorted(
+            str(p.relative_to(examples_dir)).replace("\\", "/")
+            for p in example_files(examples_dir)
+        )
 
     ok = bool(catalog.get("exists")) and bool(index.get("ready"))
     return CatalogStatusResponse(

@@ -1,0 +1,177 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-14T11:56:25.759Z",
+  "name": "Text - Extract and split order lines",
+  "nodes": [
+    {
+      "key": "gmail-order",
+      "nodeTypeId": "gmail.message-received",
+      "position": 0,
+      "x": -125,
+      "y": 134,
+      "laneKey": "main",
+      "note": "Polls Gmail for a new order email.",
+      "name": "Order email",
+      "config": {
+        "cron": "0 */2 * * *",
+        "labels": [],
+        "filters": [
+          "subject"
+        ],
+        "onError": "Stop scenario",
+        "subject": "purchase order",
+        "pollHour": "9",
+        "pollMode": "Every Minute",
+        "markAsRead": false,
+        "pollMinute": "0",
+        "readStatus": "Unread emails only",
+        "pollWeekday": "Monday",
+        "hasAttachment": false,
+        "pollDayOfMonth": "1",
+        "downloadAttachments": false
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "gmail-get-email-2lcp3a",
+      "nodeTypeId": "gmail.get-email",
+      "position": 1,
+      "x": 186,
+      "y": 132,
+      "laneKey": "main",
+      "note": null,
+      "name": null,
+      "config": {
+        "limit": "25",
+        "labels": "",
+        "search": "",
+        "sender": "",
+        "target": "By ID",
+        "onError": "Stop scenario",
+        "subject": "",
+        "messageId": "{{node:gmail-order/Message.Id}}",
+        "returnAll": false,
+        "readStatus": "Unread and read emails",
+        "hasAttachment": false,
+        "receivedAfter": "",
+        "receivedBefore": "",
+        "includeSpamTrash": false,
+        "downloadAttachments": false
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "extract-order",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 485,
+      "y": 127,
+      "laneKey": "main",
+      "note": "Extracts customer, delivery date and line items.",
+      "name": "Extract order details",
+      "config": {
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"customer_name\": { \"type\": \"string\" },\n    \"delivery_date\": { \"type\": \"string\" },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"product\": { \"type\": \"string\" },\n          \"quantity\": { \"type\": \"number\" },\n          \"unit_price\": { \"type\": \"number\" }\n        },\n        \"required\": [\"product\", \"quantity\", \"unit_price\"]\n      }\n    }\n  },\n  \"required\": [\"customer_name\", \"delivery_date\", \"line_items\"]\n}",
+        "onError": "Stop scenario",
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "sourceText": "{{node:gmail-get-email-2lcp3a/Message.Body}}",
+        "instruction": "Extract the customer name, delivery date and every line item with product, quantity and unit price.",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "split-lines",
+      "nodeTypeId": "transform.split-out",
+      "position": 3,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Creates one item per line item.",
+      "name": "Split order line items",
+      "config": {
+        "field": "Intelligence.Result.line_items",
+        "include": "Element and parent fields"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "order-lines-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": "Writes one row per line item.",
+      "name": "Add order line to sheet",
+      "config": {
+        "drive": "My Drive",
+        "limit": "1",
+        "values": [
+          [
+            "Customer",
+            "{{node:split-lines/Intelligence.Result.customer_name}}"
+          ],
+          [
+            "Delivery Date",
+            "{{node:split-lines/Intelligence.Result.delivery_date}}"
+          ],
+          [
+            "Product",
+            "{{node:split-lines/product}}"
+          ],
+          [
+            "Quantity",
+            "{{node:split-lines/quantity}}"
+          ],
+          [
+            "Unit Price",
+            "{{node:split-lines/unit_price}}"
+          ]
+        ],
+        "headers": "Yes",
+        "onError": "Stop scenario",
+        "headerRow": "A1:Z1",
+        "sheetName": "Order Lines",
+        "searchMethod": "Search by path",
+        "spreadsheetId": "1OUIITIuAN--zgPk8-oWuyXT_42d6nQqW-sj7MbU0I_Q"
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "extract-order",
+      "to": "split-lines",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "split-lines",
+      "to": "order-lines-sheet",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "gmail-order",
+      "to": "gmail-get-email-2lcp3a",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "gmail-get-email-2lcp3a",
+      "to": "extract-order",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ],
+  "credentialsRemoved": []
+}

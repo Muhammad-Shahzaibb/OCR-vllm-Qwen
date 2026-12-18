@@ -1,0 +1,119 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-10T13:10:19.209Z",
+  "name": "Weekly Metrics — Calculate and Append",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "monday-schedule",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Run every Monday at 9 AM",
+      "config": {
+        "pollMode": "Custom (Cron)",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 9 * * 1"
+      }
+    },
+    {
+      "key": "read-performance-data",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 400,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Read performance records",
+      "note": "Configure the performance data source. The example code expects Date and Amount columns.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Performance Data",
+        "headers": "Yes",
+        "headerRow": "A1:Z1",
+        "limit": "0",
+        "returnRows": "First rows"
+      }
+    },
+    {
+      "key": "calculate-last-week",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 720,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Calculate last week totals",
+      "note": "Adjust Date and Amount field names and the aggregation to match your performance metrics.",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const now = new Date();\nconst monday = new Date(now);\nmonday.setUTCHours(0, 0, 0, 0);\nconst day = (monday.getUTCDay() + 6) % 7;\nmonday.setUTCDate(monday.getUTCDate() - day - 7);\nconst nextMonday = new Date(monday);\nnextMonday.setUTCDate(nextMonday.getUTCDate() + 7);\nconst rows = $input.all().map((item) => item.json.Sheet_Data ?? item.json);\nconst selected = rows.filter((row) => {\n  const date = Date.parse(String(row.Date ?? ''));\n  return Number.isFinite(date) && date >= monday.getTime() && date < nextMonday.getTime();\n});\nconst totalAmount = selected.reduce((sum, row) => sum + (Number(row.Amount) || 0), 0);\nreturn [{ json: { WeekStart: monday.toISOString().slice(0, 10), WeekEnd: nextMonday.toISOString().slice(0, 10), RecordCount: selected.length, TotalAmount: Number(totalAmount.toFixed(2)) } }];"
+      }
+    },
+    {
+      "key": "append-weekly-metrics",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1040,
+      "y": 120,
+      "laneKey": "main",
+      "name": "Append weekly totals",
+      "note": "Create the Weekly Metrics tab once with the companion setup scenario, then configure this spreadsheet ID.",
+      "credentialType": "google-oauth",
+      "config": {
+        "searchMethod": "Search by path",
+        "drive": "My Drive",
+        "spreadsheetId": "",
+        "sheetName": "Weekly Metrics",
+        "headers": "No",
+        "headerRow": "A1:Z1",
+        "limit": "1",
+        "values": [
+          [
+            "Week Start",
+            "{{node:calculate-last-week/WeekStart}}"
+          ],
+          [
+            "Week End",
+            "{{node:calculate-last-week/WeekEnd}}"
+          ],
+          [
+            "Record Count",
+            "{{node:calculate-last-week/RecordCount}}"
+          ],
+          [
+            "Total Amount",
+            "{{node:calculate-last-week/TotalAmount}}"
+          ]
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "monday-schedule",
+      "to": "read-performance-data",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "read-performance-data",
+      "to": "calculate-last-week",
+      "kind": "MAIN",
+      "conditions": null
+    },
+    {
+      "from": "calculate-last-week",
+      "to": "append-weekly-metrics",
+      "kind": "MAIN",
+      "conditions": null
+    }
+  ]
+}
