@@ -1,0 +1,244 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:37:46.583Z",
+  "name": "PROMPT_SUITE P06 — 6. Nightly SAP Customer Sync",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "nightly-schedule-11-pm",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow on a nightly schedule at 11 PM",
+      "config": {
+        "pollMode": "Every Day",
+        "pollHour": "23",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 23 * * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "read-new-customer-records",
+      "nodeTypeId": "sap.system",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Read new customer records from SAP",
+      "config": {
+        "odataService": "",
+        "entitySet": "",
+        "operation": "Get records",
+        "record": "{}",
+        "recordKey": ""
+      },
+      "credentialType": "sap"
+    },
+    {
+      "key": "compare-sap-records-against",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Compare SAP records against the Google Sheets list to identify new high-risk accounts",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const sapRecords = $input.all().filter(i => i.source === 's2').map(i => i.json);\nconst sheetData = $input.all().filter(i => i.source === 's3').map(i => i.json);\n\n// Logic to compare and identify new high-risk accounts\n// This is a placeholder for the specific business logic\nconst newHighRisk = [];\n\n// User must implement the comparison logic here\n\nreturn newHighRisk;"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "credit-limit-50000",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "credit_limit > 50000",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:compare-sap-records-against/CreditLimit}}",
+                "operator": "is greater than",
+                "right": "50000"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-existing-customer-list",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 4,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve the existing customer list from Google Sheets",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "create-new-spreadsheet-named",
+      "nodeTypeId": "google-sheets.create-spreadsheet",
+      "position": 5,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Create a new spreadsheet named 'Credit Review Queue'",
+      "config": {
+        "title": "Credit Review Queue"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "add-customers-credit-limit",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 6,
+      "x": 1780,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Add customers with credit limit > 50,000 as rows in the new spreadsheet",
+      "config": {
+        "spreadsheetId": "{{node:create-new-spreadsheet-named/Spreadsheet.Id}}",
+        "sheetName": "{{node:create-new-spreadsheet-named/Spreadsheet.FirstSheet}}",
+        "headers": "Yes",
+        "values": []
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "update-review-status-sap",
+      "nodeTypeId": "sap.system",
+      "position": 7,
+      "x": 2120,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Update review status in SAP via OData service",
+      "config": {
+        "odataService": "",
+        "entitySet": "",
+        "operation": "Update record",
+        "record": "{}",
+        "recordKey": ""
+      },
+      "credentialType": "sap"
+    },
+    {
+      "key": "email-finance-controller-summary",
+      "nodeTypeId": "gmail.send-message",
+      "position": 8,
+      "x": 2460,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Email the finance controller a summary",
+      "config": {
+        "to": "",
+        "subject": "Credit Review Summary",
+        "emailType": "Text",
+        "message": "Summary of new high-risk accounts identified."
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "nightly-schedule-11-pm",
+      "to": "read-new-customer-records",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "nightly-schedule-11-pm",
+      "to": "retrieve-existing-customer-list",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "read-new-customer-records",
+      "to": "compare-sap-records-against",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "compare-sap-records-against",
+      "to": "credit-limit-50000",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "credit-limit-50000",
+      "to": "create-new-spreadsheet-named",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-existing-customer-list",
+      "to": "compare-sap-records-against",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "create-new-spreadsheet-named",
+      "to": "add-customers-credit-limit",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "add-customers-credit-limit",
+      "to": "update-review-status-sap",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "update-review-status-sap",
+      "to": "email-finance-controller-summary",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

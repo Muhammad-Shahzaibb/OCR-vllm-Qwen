@@ -1,0 +1,323 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:22:34.709Z",
+  "name": "PROMPT_SUITE P18 — 18. Lead Score Router with Merge",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "lead-form-submitted",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a lead form is submitted",
+      "config": {
+        "title": "Lead Form",
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "score-lead-0-100",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Score the lead from 0 to 100 using MUNTQ",
+      "config": {
+        "inputType": "Text",
+        "operation": "Classify file (with AI)",
+        "instruction": "Score the lead from 0 to 100 based on the provided form data.",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:lead-form-submitted/Form}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "route-lead-based-score",
+      "nodeTypeId": "flow-control.router",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Route the lead based on the score into three branches",
+      "config": {
+        "routes": [
+          {
+            "label": "Hot Lead",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:score-lead-0-100/Intelligence.Result.score}}",
+                    "operator": "is greater than",
+                    "right": "80"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Nurture Lead",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:score-lead-0-100/Intelligence.Result.label}}",
+                    "operator": ">=",
+                    "right": "50"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Cold Lead",
+            "conditions": []
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-email-sales",
+      "nodeTypeId": "gmail.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "Hot Lead",
+      "note": null,
+      "name": "Send an email to sales",
+      "config": {
+        "to": "",
+        "subject": "New Hot Lead",
+        "emailType": "Text",
+        "message": "A new hot lead has been submitted.\n\nForm Data: {{node:lead-form-submitted/Form}}\nScore: {{node:score-lead-0-100/Intelligence.Result.score}}"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "add-lead-hot-leads",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 320,
+      "laneKey": "Hot Lead",
+      "note": null,
+      "name": "Add the lead to the hot-leads sheet",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Hot Leads",
+        "headers": "Yes",
+        "values": [
+          [
+            "Form Data",
+            "{{node:lead-form-submitted/Form}}"
+          ],
+          [
+            "Score",
+            "{{node:score-lead-0-100/Intelligence.Result.score}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "merge-three-routing-branches",
+      "nodeTypeId": "flow-control.join",
+      "position": 5,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Merge the three routing branches",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "log-run-summary",
+      "nodeTypeId": "code.run-code",
+      "position": 6,
+      "x": 2120,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Log the run summary",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-welcome-email",
+      "nodeTypeId": "gmail.send-message",
+      "position": 7,
+      "x": 1100,
+      "y": 520,
+      "laneKey": "Nurture Lead",
+      "note": null,
+      "name": "Send a welcome email",
+      "config": {
+        "to": "",
+        "subject": "Welcome",
+        "emailType": "Text",
+        "message": "Thank you for your interest. We will be in touch soon."
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "add-lead-nurture-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 8,
+      "x": 1440,
+      "y": 520,
+      "laneKey": "Nurture Lead",
+      "note": null,
+      "name": "Add the lead to the nurture sheet",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Nurture Leads",
+        "headers": "Yes",
+        "values": [
+          [
+            "Form Data",
+            "{{node:lead-form-submitted/Form}}"
+          ],
+          [
+            "Score",
+            "{{node:score-lead-0-100/Intelligence.Result.score}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "add-lead-cold-leads",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 9,
+      "x": 1100,
+      "y": 720,
+      "laneKey": "Cold Lead",
+      "note": null,
+      "name": "Add the lead to the cold-leads sheet",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Cold Leads",
+        "headers": "Yes",
+        "values": [
+          [
+            "Form Data",
+            "{{node:lead-form-submitted/Form}}"
+          ],
+          [
+            "Score",
+            "{{node:score-lead-0-100/Intelligence.Result.score}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "lead-form-submitted",
+      "to": "score-lead-0-100",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "score-lead-0-100",
+      "to": "route-lead-based-score",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "route-lead-based-score",
+      "to": "send-email-sales",
+      "kind": "ROUTE",
+      "routeLabel": "Hot Lead",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "route-lead-based-score",
+      "to": "send-welcome-email",
+      "kind": "ROUTE",
+      "routeLabel": "Nurture Lead",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "route-lead-based-score",
+      "to": "add-lead-cold-leads",
+      "kind": "ROUTE",
+      "routeLabel": "Cold Lead",
+      "routeOrder": 2,
+      "conditions": null
+    },
+    {
+      "from": "send-email-sales",
+      "to": "add-lead-hot-leads",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "add-lead-hot-leads",
+      "to": "merge-three-routing-branches",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "merge-three-routing-branches",
+      "to": "log-run-summary",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "send-welcome-email",
+      "to": "add-lead-nurture-sheet",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "add-lead-nurture-sheet",
+      "to": "merge-three-routing-branches",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "add-lead-cold-leads",
+      "to": "merge-three-routing-branches",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

@@ -1,0 +1,194 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:21:26.386Z",
+  "name": "PROMPT_SUITE P07 — 7. Authenticated API Submission with CSRF",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "15-minutes",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow every 15 minutes",
+      "config": {
+        "pollMode": "Every X minutes",
+        "pollHour": "9",
+        "pollMinute": "15",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "fetch-csrf-token-partner",
+      "nodeTypeId": "http.csrf-token",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Fetch a CSRF token from the partner portal",
+      "config": {
+        "authType": "None",
+        "url": "",
+        "options": [],
+        "queryRows": [],
+        "tokenHeader": "",
+        "headers": []
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "submit-pending-queue-items",
+      "nodeTypeId": "http.api-request",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Submit pending queue items to the protected endpoint using the CSRF token",
+      "config": {
+        "authType": "None",
+        "method": "POST",
+        "url": "",
+        "options": [],
+        "timeoutSeconds": "30",
+        "pagination": "No",
+        "queryRows": [],
+        "headers": [
+          [
+            "X-CSRF-Token",
+            "{{node:fetch-csrf-token-partner/Csrf.Token}}"
+          ]
+        ],
+        "includeResponse": true,
+        "bodyMode": "Key / Value",
+        "bodyRows": [],
+        "maxPages": "20",
+        "rawBody": ""
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "response-status-equals-success",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "response_status equals success",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:submit-pending-queue-items/ResponseStatus}}",
+                "operator": "is equal to",
+                "right": "success"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "log-submission-details-google",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Log the submission details to Google Sheets",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "values": [
+          [
+            "Timestamp",
+            "{{node:15-minutes/Schedule.Timestamp}}"
+          ],
+          [
+            "Status",
+            "success"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "email-integration-team-failure",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Email the integration team with the failure response code",
+      "config": {
+        "to": "",
+        "subject": "Integration Failure: Queue Submission Error",
+        "emailType": "Text",
+        "message": "The submission to the protected endpoint failed. Please check the logs.",
+        "options": [],
+        "cc": "",
+        "bcc": "",
+        "replyTo": "",
+        "senderName": "",
+        "attachmentFields": "",
+        "tableFrom": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "15-minutes",
+      "to": "fetch-csrf-token-partner",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "fetch-csrf-token-partner",
+      "to": "submit-pending-queue-items",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "submit-pending-queue-items",
+      "to": "response-status-equals-success",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "response-status-equals-success",
+      "to": "log-submission-details-google",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "response-status-equals-success",
+      "to": "email-integration-team-failure",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

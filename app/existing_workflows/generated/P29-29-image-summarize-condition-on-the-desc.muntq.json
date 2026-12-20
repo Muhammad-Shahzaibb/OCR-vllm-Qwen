@@ -1,0 +1,181 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:20:11.483Z",
+  "name": "PROMPT_SUITE P29 — 29 — Image · Summarize (Condition on the description)",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "form-containing-equipment-inspection",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a form containing an equipment inspection photo is submitted.",
+      "config": {
+        "title": "Equipment Inspection Photo Submission",
+        "fields": [
+          {
+            "label": "Equipment Inspection Photo",
+            "type": "file",
+            "required": true,
+            "options": []
+          }
+        ],
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "generate-short-paragraph-describing",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Generate a short paragraph describing the submitted photo using Muntq AI.",
+      "config": {
+        "inputType": "Image",
+        "operation": "Summarize (with AI)",
+        "instruction": "Generate a short paragraph describing what the equipment inspection photo shows.",
+        "failOnInvalidSchema": true,
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "description-contains-damage-fault",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "description contains damage or fault",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:generate-short-paragraph-describing/Intelligence.Result.description}}",
+                "operator": "contains",
+                "right": "damage or fault"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-email-maintenance-alerting",
+      "nodeTypeId": "outlook.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send an email to maintenance alerting them of the detected damage or fault.",
+      "config": {
+        "to": "",
+        "subject": "Equipment Damage Alert",
+        "message": "An equipment inspection photo has been submitted and the AI analysis indicates potential damage or fault. Please review the attached details.\n\nDescription: {{node:generate-short-paragraph-describing/Intelligence.Result}}",
+        "emailType": "HTML",
+        "saveAsDraft": false
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "log-incident-issues-sheet",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Log the incident in the issues sheet.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Issues",
+        "headers": "Yes",
+        "values": [
+          [
+            "Description",
+            "{{node:generate-short-paragraph-describing/Intelligence.Result}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "append-ai-description-inspection",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1100,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Append the AI description to the inspection log.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Inspection Log",
+        "headers": "Yes",
+        "values": [
+          [
+            "Description",
+            "{{node:generate-short-paragraph-describing/Intelligence.Result}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "form-containing-equipment-inspection",
+      "to": "generate-short-paragraph-describing",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "generate-short-paragraph-describing",
+      "to": "description-contains-damage-fault",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "generate-short-paragraph-describing",
+      "to": "log-incident-issues-sheet",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "description-contains-damage-fault",
+      "to": "send-email-maintenance-alerting",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "description-contains-damage-fault",
+      "to": "append-ai-description-inspection",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 
 from ..llm import StructuredLLM, StructuredOutputError
@@ -38,7 +39,7 @@ async def analyze_requirements(
     except StructuredOutputError as exc:
         logger.warning("Analyzer structured output failed (%s); using fallback analysis", exc)
         result = _fallback(prompt, str(exc))
-    return _normalise(result)
+    return _normalise(result, prompt)
 
 
 def _fallback(prompt: str, reason: str) -> AnalyzedRequirements:
@@ -65,7 +66,7 @@ def _fallback(prompt: str, reason: str) -> AnalyzedRequirements:
     )
 
 
-def _normalise(result: AnalyzedRequirements) -> AnalyzedRequirements:
+def _normalise(result: AnalyzedRequirements, prompt: str = "") -> AnalyzedRequirements:
     """Make ids unique/usable and keep the analysis internally consistent."""
     seen: set[str] = set()
     for idx, action in enumerate(result.actions):
@@ -93,6 +94,47 @@ def _normalise(result: AnalyzedRequirements) -> AnalyzedRequirements:
         result.needs_branching = True
     if not result.applications and result.trigger.source_app:
         result.applications = [result.trigger.source_app]
+
+    # --- prompt-grounded application vocabulary -------------------------- #
+    # The model loves assuming Outlook for anything mail-shaped; the manual
+    # JSONs only ever use Outlook when the request says so, and default every
+    # unnamed mail destination to Gmail (M02/M05/M06/M09).  The prompt is the
+    # only authority for that assumption.
+    low = (prompt or "").lower()
+    if prompt and not re.search(r"outlook|microsoft|office|365", low):
+        stripped_apps: list[str] = []
+        for app in result.applications:
+            if not re.search(r"outlook|microsoft|office|365", str(app).lower()):
+                stripped_apps.append(str(app))
+                continue
+            kept = " ".join(
+                w
+                for w in re.findall(r"[a-z0-9']+", str(app).lower())
+                if w not in {"outlook", "microsoft", "office", "office365", "o365", "365"}
+            )
+            if kept.strip():
+                stripped_apps.append(kept)
+        result.applications = stripped_apps
+        src = str(result.trigger.source_app or "")
+        if src and re.search(r"outlook|microsoft|office|365", src.lower()):
+            result.trigger.source_app = "gmail"
+        if not result.applications and result.trigger.source_app:
+            result.applications = [result.trigger.source_app]
+
+    # --- schedule vocabulary --------------------------------------------- #
+    # "Every morning …" (M15) must reach the trigger step even when the model
+    # files it under the event description or drops it: the schedule field is
+    # read verbatim into the trigger step's statement, where the conflict
+    # precedence lets the schedule beat an inbox trigger.
+    if prompt and not str(result.trigger.schedule or "").strip():
+        match = re.search(
+            r"\b(every\s+\w+|each\s+\w+|daily|hourly|weekly|monthly|nightly|"
+            r"quarterly|annually|cron|at\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)"
+            r"|end of (?:each|the) \w+|month end)\b",
+            low,
+        )
+        if match:
+            result.trigger.schedule = re.sub(r"\s+", " ", match.group(0)).strip()
     return result
 
 

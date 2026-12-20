@@ -79,3 +79,5 @@ temp/
 uploads/
 outputs/
 Test Files/
+tests/
+eval_reports/

@@ -186,6 +186,71 @@ def resolve_plan(
         issues.extend(preset_issues)
         unresolved.extend(preset_unresolved)
 
+    # --- 1b. drop approval-implied waits the manual JSONs never export ----- #
+    # "wait for the approval" / "pause until a manager opens the approval
+    # link" is what the Approval node *already does* ("pauses a run until a
+    # person approves"), so the exports carry no separate Wait on top of it
+    # (JSON 19, 23).  An explicit timed wait ("pause the run for 2 days", P3)
+    # is kept: there the request demands a duration the approval node cannot
+    # provide — only a wait node can satisfy it.
+    wait_ids = [
+        sid
+        for sid, node in resolved.items()
+        if node.node_type_id == "flow-control.wait"
+    ]
+    approval_present = any(
+        n.node_type_id == "flow-control.approval" for n in resolved.values()
+    )
+    if wait_ids and approval_present:
+        step_by_id = {st.id: st for st in abstract.steps}
+        route_targets: set[str] = set()
+        for st in abstract.steps:
+            if st.on_true:
+                route_targets.add(st.on_true)
+            if st.on_false:
+                route_targets.add(st.on_false)
+            for br in st.branches or []:
+                if br.next:
+                    route_targets.add(br.next)
+        drop: set[str] = set()
+        for sid in wait_ids:
+            st = step_by_id.get(sid)
+            if st is None or sid in route_targets:
+                continue
+            text = str(st.intent or "").lower()
+            if "approv" not in text:
+                continue
+            if re.search(
+                r"\b\d+\s*(?:business\s+)?(?:second|minute|hour|day|week|month)s?\b",
+                text,
+            ):
+                continue
+            drop.add(sid)
+        if drop:
+
+            def _expand(sid: str) -> list[str]:
+                out: list[str] = []
+                for dep in step_by_id[sid].depends_on:
+                    if dep in drop and dep != sid:
+                        out.extend(_expand(dep))
+                    else:
+                        out.append(dep)
+                return out
+
+            for st in abstract.steps:
+                if any(d in drop for d in st.depends_on):
+                    repointed: list[str] = []
+                    for dep in st.depends_on:
+                        repointed.extend(_expand(dep) if dep in drop else [dep])
+                    st.depends_on = list(dict.fromkeys(repointed))
+            for sid in sorted(drop):
+                resolved.pop(sid, None)
+                issues.append(
+                    f"resolve: dropped wait step '{sid}': its approval node "
+                    "already pauses the run (an approval-implied wait has no "
+                    "separate Wait node in the reference exports)."
+                )
+
     # --- 2. edges: depends_on → MAIN, on_true/on_false → ROUTE ------------ #
     issues.extend(_wire_edges(abstract, resolved, catalog, settings, unresolved))
 
@@ -278,6 +343,18 @@ def _resolve_step(
             provider_texts.append(str(getattr(_req, "description", "") or ""))
     named_provider = caps.requested_provider(*provider_texts)
 
+    # The planner sometimes drops the tool name the request gave ("describe
+    # what the image shows" for "ask Muntq AI to describe …").  When the
+    # step's own words are unmistakably AI work, the deployment default gets
+    # the same 0.45 lexical floor an explicit request gets — enough to stay
+    # in the running without locking other candidates out (the eligibility
+    # restriction below stays named-only).
+    floor_provider = named_provider
+    if not floor_provider and requested:
+        _ai_text = " ".join(provider_texts).lower()
+        if any(stem in _ai_text for stem in _AI_WORK_STEMS):
+            floor_provider = requested
+
     for entry in catalog.all_nodes(include_unavailable=False):
         blocked, reason = _hard_filters(step, entry, catalog, required_ops, requested)
         if blocked:
@@ -290,6 +367,8 @@ def _resolve_step(
             max(intent_score(probe, entry), intent_score(primary_probe, entry)),
         )
         if named_provider and caps.node_provider(entry) == named_provider:
+            lex = max(lex, 0.45)
+        elif floor_provider and caps.node_provider(entry) == floor_provider:
             lex = max(lex, 0.45)
         lex = _pause_lex(step, entry, lex)
         if best_rejected is None or lex > best_rejected[0]:
@@ -330,6 +409,30 @@ def _resolve_step(
             eligible.append((score, lex, entry, reasons))
             break
 
+    if eligible and below and required_ops:
+        # …and symmetrically, a below-gate node that performs *everything* the
+        # step requires and out-scores every gate-clearing candidate must not
+        # lose to word overlap alone: "Split the line items out" → the node
+        # titled "Split Out" (0.14 lex, both nodes do data.split) vs "Read
+        # spreadsheet" (0.27 lex, X24) — only one of them is a split.
+        tier1 = [(s, l, e, r) for s, l, e, r, ops in below if required_ops <= ops]
+        if tier1:
+            best_below = max(tier1, key=lambda t: (t[0], t[1]))
+            if best_below[0] > max(t[0] for t in eligible):
+                score, lex, entry, reasons = best_below
+                eligible.append(
+                    (
+                        score,
+                        lex,
+                        entry,
+                        [
+                            *reasons,
+                            "gate exemption: performs every required operation "
+                            "and out-scores the gate-clearing candidates",
+                        ],
+                    )
+                )
+
     if not eligible:
         blocked = sorted(set(reject_reasons.values()))
         suffix = f" — {'; '.join(blocked[:2])}" if blocked else ""
@@ -360,6 +463,75 @@ def _resolve_step(
     # summary" → convert-to-file) must not win on lexical overlap alone
     # (M16).  The 0.45 floor above only gets it past the gate; this makes
     # the explicit request decide.
+
+    # The exports keep a dedicated reply node only for Outlook; a Gmail reply
+    # is exported as gmail.send-message (it carries Message.ThreadId and, with
+    # the send-for-reply capability, passes the same filters).  The workflow's
+    # mail provider decides: default/unknown → Gmail → drop every reply host
+    # and land on gmail.send-message (X26, M04); the request established
+    # Outlook → keep outlook.reply-email (JSON 5) and only drop Gmail's.
+    if any(t[2].get("nodeTypeId") in _REPLY_NODES for t in eligible):
+        workflow_app = "outlook" if "outlook" in known_apps else "gmail"
+        others = [
+            t for t in eligible
+            if t[2].get("nodeTypeId") not in _REPLY_NODES
+        ]
+        kept_replies = [
+            t for t in eligible
+            if workflow_app == "outlook"
+            and str(t[2].get("appId") or "").lower() == "outlook"
+        ]
+        replacement: list[
+            tuple[float, float, dict[str, Any], list[str]]
+        ] = []
+        if workflow_app == "gmail":
+            send_entry = catalog.get("gmail.send-message")
+            if send_entry is not None:
+                blocked, _why = _hard_filters(
+                    step, send_entry, catalog, required_ops, requested
+                )
+                send_ops = set(
+                    caps.implied_operations(
+                        caps.cached_node_operations(send_entry)
+                    )
+                )
+                send_lex = min(
+                    1.0,
+                    max(
+                        intent_score(probe, send_entry),
+                        intent_score(primary_probe, send_entry),
+                    ),
+                )
+                send_lex = _pause_lex(step, send_entry, send_lex)
+                if not blocked and (
+                    send_lex + _pause_tilt(step, send_entry) >= gate
+                    or set(required_ops) <= send_ops
+                ):
+                    send_score, send_reasons = _rank(
+                        step, send_entry, send_lex, ret_scores, catalog,
+                        known_apps, required_ops, probe=probe, prior=prior,
+                        primary_probe=primary_probe,
+                    )
+                    if not any(
+                        t[2].get("nodeTypeId") == "gmail.send-message"
+                        for t in others
+                    ):
+                        replacement.append(
+                            (
+                                send_score,
+                                send_lex,
+                                send_entry,
+                                [
+                                    *send_reasons,
+                                    "gmail replies are sent as a new message "
+                                    "(JSON idiom)",
+                                ],
+                            )
+                        )
+        combined = [*others, *kept_replies, *replacement]
+        if combined:
+            eligible = combined
+
     if named_provider:
         preferred = [
             t for t in eligible if caps.node_provider(t[2]) == named_provider
@@ -468,6 +640,23 @@ _OBJECT_STOP = frozenset({
 })
 
 _ARTICLES_NEW = frozenset({"a", "an", "the", "new"})
+
+#: The two nodes that can host an ``email.reply`` requirement — see the
+#: reply-host selection in :func:`_resolve_step`.
+_REPLY_NODES = frozenset({"gmail.reply-email", "outlook.reply-email"})
+
+#: Unmistakable AI-work wording in a step's own statement.  Used only to give
+#: the deployment default (MUNTQ) the same lexical floor an explicit tool
+#: request gets — see ``floor_provider`` in :func:`_resolve_step`.  Every
+#: string is a *substring* test against the lowercased step + requirement
+#: texts, chosen so no non-AI step language collides ("score the lead",
+#: "describe what the image shows", "tag each comment").
+_AI_WORK_STEMS: tuple[str, ...] = (
+    "summar", "classif", "extract", "translat", "generat", "describ",
+    "draft", "pars", "recogn", "analyz", "analys", "ocr", "rewrite",
+    "score the", "scoring", "tag each", "label it", "label each",
+    "ask the model", "prompt the model",
+)
 
 
 def _head_action(intent: str) -> str:
@@ -779,9 +968,40 @@ def _rank(
     # not on the send node that shares the same app and the same "email" words.
     if "email.read" in caps.cached_node_operations(entry):
         head = _head_action(str(getattr(step, "intent", "") or ""))
-        if head in {"search", "fetch", "find", "look", "unread", "get", "read"}:
+        if head in {
+            "search", "fetch", "find", "look", "unread", "get", "read",
+            # X24/P21: "Take the body of the email", "retrieve the record" —
+            # these heads read mail, never send it.
+            "take", "open", "retrieve", "download", "pull",
+        }:
             score += 0.15
             reasons.append(f"head action '{head}' reads mail")
+
+    # A scheduled entry point: when the trigger step requires the schedule
+    # operation, a node that performs it is the only honest answer — app
+    # vocabulary affinity ("this workflow already uses Gmail") must not drag
+    # an inbox trigger into a step that says "every morning" (M15).
+    if step.kind == "trigger" and required_ops and "trigger.schedule" in required_ops:
+        node_ops = caps.implied_operations(caps.cached_node_operations(entry))
+        if "trigger.schedule" in node_ops:
+            score += 0.20
+            reasons.append("starts on the requested schedule")
+        elif _entry_apps(entry) & known_apps:
+            # Cancel the app bonus (added below) so affinity cannot outvote
+            # the required trigger operation.
+            score -= 0.15
+            reasons.append("app affinity loses to the required schedule")
+
+    # The JSONs default every unnamed mail destination to Gmail; Outlook is
+    # only chosen when the request says so ("alert maintenance with a new
+    # Outlook email", P29).  Without the penalty the trigger's app
+    # vocabulary drags every plain "email the team" step to Outlook (M02,
+    # M05-finance, M06, M09).
+    if type_id == "outlook.send-message":
+        vocab = set(probe or ()) | set(primary_probe or ())
+        if not vocab & {"outlook", "microsoft", "office", "office365", "o365", "365"}:
+            score -= 0.15
+            reasons.append("unnamed provider defaults to gmail")
 
     if step.app:
         app = step.app.strip().lower()
@@ -826,6 +1046,15 @@ def _rank(
         ):
             score += 0.10
             reasons.append("performs every required operation")
+            # …and advertises the step's own verb in its title: "Split the
+            # line items out" → the node titled "Split Out" (0.46) must beat
+            # "Read spreadsheet", which merely shares the data.split
+            # capability and the words "row/sheet" (0.37, X24).
+            if head and head in caps.stemmed_words(
+                f"{entry.get('name') or ''} {type_id.rsplit('.', 1)[-1]}"
+            ):
+                score += 0.10
+                reasons.append("title names the step's verb and does everything")
 
     if step.kind == "condition":
         labels = catalog.branching_labels(type_id)

@@ -1,0 +1,275 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:27:54.829Z",
+  "name": "PROMPT_SUITE P17 — 17. Webhook Retry with Wait",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "shipment-notification-webhook-received",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a shipment notification webhook is received",
+      "config": {
+        "method": "POST",
+        "responseCode": "202 Accepted",
+        "ignoreBots": true,
+        "options": [],
+        "acceptFiles": false,
+        "rawBody": false
+      },
+      "credentialType": null
+    },
+    {
+      "key": "validate-structure-content-shipment",
+      "nodeTypeId": "code.run-code",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Validate the structure and content of the shipment payload",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const body = $input.first().json.Body;\n\nif (!body || typeof body !== 'object') {\n  throw new Error('Invalid payload: Body is missing or not an object');\n}\n\nif (!body.shipmentId || typeof body.shipmentId !== 'string') {\n  throw new Error('Invalid payload: shipmentId is missing or not a string');\n}\n\nif (!body.destination || typeof body.destination !== 'string') {\n  throw new Error('Invalid payload: destination is missing or not a string');\n}\n\nreturn $input.all();"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-validated-shipment-data",
+      "nodeTypeId": "http.api-request",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Send the validated shipment data to the carrier API",
+      "config": {
+        "authType": "None",
+        "method": "POST",
+        "url": "",
+        "options": [],
+        "timeoutSeconds": "30",
+        "pagination": "No",
+        "queryRows": [],
+        "headers": [],
+        "includeResponse": true,
+        "bodyMode": "Raw JSON",
+        "maxPages": "20",
+        "rawBody": "{{node:shipment-notification-webhook-received/Body}}"
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "status-equals-failure",
+      "nodeTypeId": "flow-control.if",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "status equals failure",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:send-validated-shipment-data/Status}}",
+                "operator": "is equal to",
+                "right": "failure"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "pause-workflow-10-minutes",
+      "nodeTypeId": "flow-control.wait",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Pause the workflow for 10 minutes before retrying",
+      "config": {
+        "waitMode": "For a time",
+        "waitDays": "0",
+        "waitHours": "0",
+        "waitMinutes": "10",
+        "scheduleCadence": "Daily",
+        "dailyTime": "12:00",
+        "timezone": "UTC",
+        "scheduleWeekdays": [
+          "Monday"
+        ],
+        "scheduleDayOfMonth": "1",
+        "scheduleMonth": "January",
+        "scheduleDay": "1"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retry-shipment-data-submission",
+      "nodeTypeId": "http.api-request",
+      "position": 5,
+      "x": 1780,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Retry the shipment data submission to the carrier API",
+      "config": {
+        "authType": "None",
+        "method": "POST",
+        "url": "",
+        "options": [],
+        "timeoutSeconds": "30",
+        "pagination": "No",
+        "queryRows": [],
+        "headers": [],
+        "includeResponse": true,
+        "bodyMode": "Raw JSON",
+        "maxPages": "20",
+        "rawBody": "{{node:shipment-notification-webhook-received/Body}}"
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "status-equals-failure-2",
+      "nodeTypeId": "flow-control.if",
+      "position": 6,
+      "x": 2120,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "status equals failure",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:retry-shipment-data-submission/Status}}",
+                "operator": "is equal to",
+                "right": "failure"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "notify-logistics-team-shipment",
+      "nodeTypeId": "gmail.send-message",
+      "position": 7,
+      "x": 2460,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Notify the logistics team that the shipment submission failed after retry",
+      "config": {
+        "emailType": "Text",
+        "to": "",
+        "subject": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "update-shipment-record-google",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 8,
+      "x": 2460,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Update the shipment record in Google Sheets to reflect success",
+      "config": {
+        "headers": "Yes",
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "shipment-notification-webhook-received",
+      "to": "validate-structure-content-shipment",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "validate-structure-content-shipment",
+      "to": "send-validated-shipment-data",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "send-validated-shipment-data",
+      "to": "status-equals-failure",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "status-equals-failure",
+      "to": "pause-workflow-10-minutes",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "status-equals-failure",
+      "to": "update-shipment-record-google",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "pause-workflow-10-minutes",
+      "to": "retry-shipment-data-submission",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retry-shipment-data-submission",
+      "to": "status-equals-failure-2",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "status-equals-failure-2",
+      "to": "notify-logistics-team-shipment",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "status-equals-failure-2",
+      "to": "update-shipment-record-google",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

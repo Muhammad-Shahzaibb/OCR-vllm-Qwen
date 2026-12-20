@@ -1,0 +1,139 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:33:08.833Z",
+  "name": "PROMPT_SUITE P14 — 14. MUNTQ Translation Digest",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "8-am-weekday",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow at 8 AM every weekday",
+      "config": {
+        "pollMode": "Custom (Cron)",
+        "pollHour": "8",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 8 * * 1-5"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-new-product-reviews",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve new product reviews from Google Sheets",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "language-equal-english",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "language not_equal English",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:retrieve-new-product-reviews/Sheet_Data.language}}",
+                "operator": "not_equal",
+                "right": "English"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "save-review-new-row",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Save the review as a new row in the translations sheet",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "values": []
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "email-daily-digest-translations",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Email a daily digest of the translations to the marketing team",
+      "config": {
+        "to": "",
+        "subject": "Daily Translation Digest",
+        "emailType": "Text",
+        "message": "",
+        "options": []
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "8-am-weekday",
+      "to": "retrieve-new-product-reviews",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-new-product-reviews",
+      "to": "language-equal-english",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "language-equal-english",
+      "to": "save-review-new-row",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "save-review-new-row",
+      "to": "email-daily-digest-translations",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

@@ -1,0 +1,171 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:28:42.590Z",
+  "name": "PROMPT_SUITE P13 — 13. MUNTQ-Drafted Support Responses",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "customer-submits-support-ticket",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a customer submits a support ticket through the form.",
+      "config": {
+        "title": "Support Ticket",
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-ticket-text-muntq",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract the ticket text using MUNTQ.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"ticket_text\": { \"type\": \"string\" },\n    \"urgency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"ticket_text\"]\n}",
+        "sourceText": "{{node:customer-submits-support-ticket/Form}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "draft-suggested-response-muntq",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Draft a suggested response using MUNTQ based on the extracted text.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Document Q&A",
+        "sourceText": "{{node:extract-ticket-text-muntq/Intelligence.Result}}",
+        "question": "Draft a suggested response to the customer based on the provided ticket text.",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "email-drafted-response-support",
+      "nodeTypeId": "gmail.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Email the drafted response to the support agent for review.",
+      "config": {
+        "to": "",
+        "subject": "Draft Response for Review: Support Ticket",
+        "emailType": "Text",
+        "message": "{{node:draft-suggested-response-muntq/Intelligence.Result}}"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "urgency-equals-urgent",
+      "nodeTypeId": "flow-control.if",
+      "position": 4,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "urgency equals urgent",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:extract-ticket-text-muntq/Intelligence.Result.urgency}}",
+                "operator": "is equal to",
+                "right": "urgent"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-ticket-row-urgent",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Add the ticket row to the urgent-tickets sheet.",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Urgent Tickets",
+        "headers": "Yes",
+        "values": [
+          [
+            "Ticket",
+            "{{node:customer-submits-support-ticket/Form}}"
+          ],
+          [
+            "Draft Response",
+            "{{node:draft-suggested-response-muntq/Intelligence.Result}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "customer-submits-support-ticket",
+      "to": "extract-ticket-text-muntq",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-ticket-text-muntq",
+      "to": "draft-suggested-response-muntq",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-ticket-text-muntq",
+      "to": "urgency-equals-urgent",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "draft-suggested-response-muntq",
+      "to": "email-drafted-response-support",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "urgency-equals-urgent",
+      "to": "add-ticket-row-urgent",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

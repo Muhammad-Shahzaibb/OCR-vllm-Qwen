@@ -1,0 +1,180 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:32:43.685Z",
+  "name": "PROMPT_SUITE P27 — 27 — Image · Extract (Condition on a missing field)",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "form-submitted-business-card",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a form is submitted with a business card photo.",
+      "config": {
+        "title": "Business Card Upload",
+        "intro": "Upload a photo of your business card. We'll extract the details automatically.",
+        "fields": [
+          {
+            "label": "Business card photo",
+            "type": "file",
+            "required": true,
+            "options": []
+          }
+        ],
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-name-job-title",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract name, job title, phone number, and email address from the business card photo.",
+      "config": {
+        "inputType": "Image",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"name\": { \"type\": \"string\" },\n    \"job_title\": { \"type\": \"string\" },\n    \"phone_number\": { \"type\": \"string\" },\n    \"email_address\": { \"type\": \"string\" }\n  },\n  \"required\": [\"name\", \"job_title\", \"phone_number\", \"email_address\"]\n}",
+        "instruction": "Extract the person's name, job title, phone number, and email address from the business card image.",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extracted-business-card-fields",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "extracted business card fields any_empty",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "OR",
+            "rules": [
+              {
+                "left": "{{node:extract-name-job-title/Intelligence.Result}}",
+                "operator": "is empty",
+                "right": ""
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "write-complete-business-card",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Write the complete business card data to Google Sheets.",
+      "config": {
+        "headers": "Yes",
+        "values": [
+          [
+            "Name",
+            "{{node:extract-name-job-title/Intelligence.Result}}"
+          ],
+          [
+            "Status",
+            "Complete"
+          ]
+        ],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "write-business-card-data",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Write the business card data to Google Sheets with a NEEDS FOLLOW-UP flag.",
+      "config": {
+        "headers": "Yes",
+        "values": [
+          [
+            "Name",
+            "{{node:extract-name-job-title/Intelligence.Result}}"
+          ],
+          [
+            "Status",
+            "NEEDS FOLLOW-UP"
+          ]
+        ],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "form-submitted-business-card",
+      "to": "extract-name-job-title",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-name-job-title",
+      "to": "extracted-business-card-fields",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-name-job-title",
+      "to": "write-complete-business-card",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-name-job-title",
+      "to": "write-business-card-data",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extracted-business-card-fields",
+      "to": "write-business-card-data",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "extracted-business-card-fields",
+      "to": "write-complete-business-card",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

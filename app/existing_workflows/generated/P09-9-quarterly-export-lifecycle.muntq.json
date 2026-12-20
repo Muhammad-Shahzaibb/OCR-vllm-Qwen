@@ -1,0 +1,131 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:29:40.801Z",
+  "name": "PROMPT_SUITE P09 — 9. Quarterly Export Lifecycle",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "end-quarter",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow at the end of each quarter",
+      "config": {
+        "pollMode": "Custom (Cron)",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 9 1 1,4,7,10 *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-records-completed-import",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve records from the 'completed-import' tab in the source Google Sheets spreadsheet",
+      "config": {
+        "sheetName": "completed-import",
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100",
+        "spreadsheetId": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "convert-retrieved-records-csv",
+      "nodeTypeId": "transform.convert-to-file",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Convert the retrieved records into a CSV file",
+      "config": {
+        "operation": "Convert to CSV",
+        "delimiter": "Comma (,)",
+        "noHeaderRow": false,
+        "addBom": false,
+        "onePerItem": false,
+        "outputField": "data",
+        "rowsFrom": "Sheet_Data"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "email-generated-csv-file",
+      "nodeTypeId": "gmail.send-message",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Email the generated CSV file to the data owner",
+      "config": {
+        "subject": "Quarterly completed-import CSV export",
+        "emailType": "Text",
+        "attachmentFields": "{{node:convert-retrieved-records-csv/File.Field}}",
+        "to": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "delete-temporary-export-spreadsheet",
+      "nodeTypeId": "google-sheets.delete-spreadsheet",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Delete the temporary export spreadsheet file from Google Drive",
+      "config": {
+        "deleteMode": "Move to trash",
+        "spreadsheetId": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "end-quarter",
+      "to": "retrieve-records-completed-import",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-records-completed-import",
+      "to": "convert-retrieved-records-csv",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "convert-retrieved-records-csv",
+      "to": "email-generated-csv-file",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "email-generated-csv-file",
+      "to": "delete-temporary-export-spreadsheet",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

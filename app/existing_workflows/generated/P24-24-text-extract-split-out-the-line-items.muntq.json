@@ -1,0 +1,124 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:20:32.820Z",
+  "name": "PROMPT_SUITE P24 — 24 — Text · Extract (Split Out the line items)",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-gmail-message-received",
+      "nodeTypeId": "gmail.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a new Gmail message is received.",
+      "config": {
+        "pollMode": "Every Minute",
+        "labels": [
+          "INBOX"
+        ],
+        "readStatus": "Unread emails only",
+        "hasAttachment": false,
+        "downloadAttachments": false,
+        "markAsRead": false,
+        "pollMinute": "0",
+        "pollHour": "9",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "extract-customer-name-delivery",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract customer name, delivery date, and line items from the email body using Muntq AI.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"customer_name\": { \"type\": \"string\" },\n    \"delivery_date\": { \"type\": \"string\" },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"item_name\": { \"type\": \"string\" },\n          \"quantity\": { \"type\": \"number\" },\n          \"price\": { \"type\": \"number\" }\n        },\n        \"required\": [\"item_name\", \"quantity\", \"price\"]\n      }\n    }\n  },\n  \"required\": [\"customer_name\", \"delivery_date\", \"line_items\"]\n}",
+        "instruction": "Extract the customer name, delivery date, and a list of line items from the email body. Each line item should include the item name, quantity, and price.",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:new-gmail-message-received/Message.Subject}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "split-list-line-items",
+      "nodeTypeId": "transform.split-out",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Split the list of line items into individual entries.",
+      "config": {
+        "field": "{{node:extract-customer-name-delivery/Intelligence.Result}}",
+        "include": "Only the element"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "write-individual-line-item",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Write each individual line item as a separate row in Google Sheets, including the customer name and",
+      "config": {
+        "headers": "Yes",
+        "values": [
+          [
+            "Customer Name",
+            "{{node:extract-customer-name-delivery/Intelligence.Result}}"
+          ],
+          [
+            "Delivery Date",
+            "{{node:extract-customer-name-delivery/Intelligence.Result}}"
+          ],
+          [
+            "Line Item",
+            ""
+          ]
+        ],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-gmail-message-received",
+      "to": "extract-customer-name-delivery",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-customer-name-delivery",
+      "to": "split-list-line-items",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "split-list-line-items",
+      "to": "write-individual-line-item",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

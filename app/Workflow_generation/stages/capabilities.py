@@ -112,6 +112,11 @@ _CONFLICT_GROUPS: tuple[tuple[frozenset[str], str], ...] = (
     (frozenset({"sheet.read", "sheet.write"}), "sheet.write"),
     (frozenset({"data.aggregate", "data.retrieve"}), "data.aggregate"),
     (frozenset({"ai.extract", "ai.classify"}), "ai.extract"),
+    # A scheduled entry point that then reads messages ("Every morning, search
+    # Gmail for unread emails …") describes ONE trigger: the schedule fires,
+    # the reading happens in the follow-up steps.  Requiring both would block
+    # the schedule node (no inbox) *and* the inbox node (no schedule).
+    (frozenset({"trigger.schedule", "trigger.receive_email"}), "trigger.schedule"),
 )
 
 #: Specific operations that *also* satisfy a more general requirement.  A
@@ -180,6 +185,9 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         # name between "send an" and "email" breaks the contiguous phrase, so
         # the inbox itself carries the capability.
         "support inbox", "to the inbox", "into the inbox",
+        # "Alert maintenance with a new Outlook email" (P29) — "alert" never
+        # co-occurs with a node description, so it is a pure send head.
+        "alert",
     )),
     ("email.read", (
         "get an email", "fetch the email", "fetch emails", "read the email",
@@ -191,6 +199,11 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "search", "search for", "search emails", "search for the latest",
         "latest unread", "unread email", "unread message", "find the email",
         "find an email", "look up the email",
+        # X24: "Take the body of the email" — the bare word "body" is unsafe
+        # (the *send* nodes' descriptions map recipient/subject/body), the
+        # full phrase can only describe reading the message.
+        "body of the email", "body of this email", "body of the message",
+        "email body", "message body", "take the body", "read the body",
     )),
     # --- sheets --------------------------------------------------------- #
     ("sheet.write", (
@@ -213,6 +226,9 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         # "Record that the customer was checked" / "record the approval" — the
         # record IS the row.
         "record the", "record that", "records the",
+        # M15/X28: "Save each classification as a row …" word the step around
+        # the row, not around "add" — and no node description says "as a row".
+        "as a row", "one row per", "into a row", "save as a row",
     )),
     ("sheet.read", (
         # NOTE: the bare word "read" deliberately does NOT appear here — that
@@ -241,6 +257,11 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "classify", "classifying", "classification", "categorize",
         "categorise", "categorize", "decide which", "label the",
         "determine the type", "route the document",
+        # M08/X25/X28/M18 word the same AI operation as tagging, labelling or
+        # scoring ("tag each comment", "label it as a complaint", "score the
+        # lead").  No node description contains these words, so they can only
+        # add the capability to steps that say it — never re-rank a node.
+        "tag", "label", "labelling", "score the", "scoring",
     )),
     ("ai.summarize", (
         # no bare "summary": "save the summary to a spreadsheet" is a sheet
@@ -251,6 +272,11 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("ai.generate", (
         "generate text", "write an answer", "ask the model", "prompt the model",
         "rewrite",
+        # M13/X29: "draft a suggested response", "describe what the image
+        # shows" — generation wording the manual JSONs answer with the AI node
+        # ("describe"/"draft" appear in no node description, verified).
+        "describe", "draft a", "draft an", "draft the", "to draft",
+        "write a short",
     )),
     # --- data ----------------------------------------------------------- #
     ("data.aggregate", (
@@ -307,6 +333,10 @@ _PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
         # logs the run summary" — the tool name IS the capability; without
         # it these steps fell through to an aggregate/filter node.
         "code node", "use a code", "using a code", "with a code",
+        # The arithmetic itself: "compute the SLA countdown" when the planner
+        # drops the tool name.  Neither word occurs in any node description,
+        # so the capability can only come from the step's own statement.
+        "compute", "calculate",
     )),
     ("http.request", (
         "call the api", "api request", "http request", "make a request",
@@ -617,6 +647,15 @@ def node_operations(entry: dict[str, Any]) -> frozenset[str]:
     # app id is the catalog's own statement of that capability.
     if str(entry.get("appId") or "").strip().lower() == "sap":
         ops |= {"record.get", "record.create", "record.update"}
+    # The manual JSONs never use Gmail's dedicated reply node — a Gmail reply
+    # is exported as gmail.send-message (it carries Message.ThreadId, so the
+    # thread context is there); only the single Outlook export keeps
+    # outlook.reply-email.  Granting the send node the reply capability keeps
+    # a reply step eligible for both, so ranking (and the send-for-reply swap
+    # in the resolver) can choose the JSON's idiom instead of a hard filter
+    # forcing the reply node.
+    if str(entry.get("nodeTypeId") or "") == "gmail.send-message":
+        ops.add("email.reply")
 
     return frozenset(ops)
 
@@ -679,6 +718,81 @@ def requirement_operations(req: Any) -> set[str]:
     )
     ops |= hint
     return narrow_operations(ops)
+
+
+#: Non-action words an action step may open with ("Use MUNTQ to …", "Then
+#: save …") — the head verb is the first word past these.
+_HEAD_SKIP = frozenset({
+    "the", "a", "an", "and", "but", "or", "of", "to", "in", "on", "at", "for",
+    "with", "by", "from", "into", "then", "that", "this", "it", "its", "is",
+    "are", "be", "as", "use", "using", "please", "also", "have", "has", "let",
+    "need", "want", "should", "must", "new", "only", "when", "whenever", "if",
+    "once", "again", "each", "every", "any", "all",
+})
+
+#: Heads that file/store rows into a spreadsheet even when the request never
+#: says "add"/"write" ("File receipts into the expense sheet", X28; "log it in
+#: the issues sheet", X29).  Gated on the head *and* a sheet object so
+#: "convert the file into a spreadsheet" keeps ``data.convert_file`` alone.
+_SHEET_WRITE_HEADS = frozenset({"file", "store", "save", "log", "note"})
+_SHEET_OBJECT_RE = re.compile(
+    r"\b(sheet|sheets|spreadsheet|rows?|tab|workbook|worksheet)\b"
+)
+
+#: Terminal operation families and the head verbs that choose between them.
+#: A statement spanning two families ("summarize the comments and email the
+#: results") is one step whose head verb names the node that must host it;
+#: the remaining family's work belongs to a follow-up step.
+_TERMINAL_FAMILIES: tuple[tuple[frozenset[str], frozenset[str]], ...] = (
+    (
+        frozenset({"ai.extract", "ai.classify", "ai.summarize", "ai.generate", "ai.analyze"}),
+        frozenset({
+            "classify", "categorize", "categorise", "summarize", "summarise",
+            "extract", "parse", "translate", "generate", "describe", "draft",
+            "tag", "label", "recognize", "recognise", "ask", "prompt",
+            "rewrite", "determine", "decide", "score", "condense",
+        }),
+    ),
+    (
+        frozenset({"email.send", "email.reply"}),
+        frozenset({
+            "send", "email", "mail", "forward", "reply", "respond", "answer",
+            "notify", "share", "alert",
+        }),
+    ),
+    (
+        frozenset({"sheet.write"}),
+        frozenset({
+            "file", "store", "save", "log", "record", "note", "add",
+            "append", "insert", "update",
+        }),
+    ),
+)
+
+#: What a condition step may require: its test only.  Action wording in a
+#: condition statement describes what happens *on* a branch, downstream.
+_BRANCH_OPS = frozenset({"condition.branch", "data.filter"})
+
+
+def _first_content_word(text: Any) -> str:
+    for word in _TOKEN_RE.findall(str(text or "").lower()):
+        if len(word) >= 3 and word not in _HEAD_SKIP:
+            return word
+    return ""
+
+
+def _narrow_terminal_by_head(intent: Any, ops: set[str]) -> set[str]:
+    """Keep only the terminal family the step's head verb names (A3)."""
+    present = [fam for fam, _heads in _TERMINAL_FAMILIES if ops & fam]
+    if len(present) < 2:
+        return ops
+    head = _first_content_word(intent)
+    for fam, heads in _TERMINAL_FAMILIES:
+        if head in heads and ops & fam:
+            return ops - set().union(
+                *(other for other, _h in _TERMINAL_FAMILIES if other is not fam)
+            )
+    return ops
 
 
 def step_operations(step: Any, analysis: Any = None) -> frozenset[str]:
@@ -752,6 +866,28 @@ def step_operations(step: Any, analysis: Any = None) -> frozenset[str]:
         # like "… to the Outlook support inbox" re-introduces the trigger op
         # the primary pass already dropped (X25's send step).
         ops -= set(_TRIGGER_OPS)
+        # "File receipts into the expense sheet" / "log it in the issues
+        # sheet": a filing head plus a sheet object IS a row write — without
+        # it the lexical score prefers whatever node merely shares the object
+        # ("Read spreadsheet" 0.95 vs "Add a row" 0.40, X28).
+        intent_text = str(getattr(step, "intent", "") or "")
+        if (
+            _first_content_word(intent_text) in _SHEET_WRITE_HEADS
+            and _SHEET_OBJECT_RE.search(" ".join(str(t) for t in primary).lower())
+        ):
+            ops.add("sheet.write")
+        ops = _narrow_terminal_by_head(intent_text, ops)
+    elif kind == "trigger":
+        # A trigger's job is only *when* the run starts.  Reading wording in
+        # its statement ("search Gmail for unread emails", M15) describes the
+        # follow-up steps; requiring it of every trigger node would block the
+        # schedule trigger the request schedules.
+        ops &= set(_TRIGGER_OPS)
+    elif kind == "condition":
+        # A condition step only performs its test; action wording in the
+        # statement describes what happens ON a branch, downstream of the
+        # node — requiring it would block every branching node.
+        ops &= set(_BRANCH_OPS)
 
     return frozenset(narrow_operations(ops))
 

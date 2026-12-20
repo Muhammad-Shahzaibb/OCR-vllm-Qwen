@@ -1,0 +1,309 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:34:58.188Z",
+  "name": "PROMPT_SUITE P22 — 22 — File · Classify (Router, two routes)",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-email-pdf-attachment",
+      "nodeTypeId": "outlook.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a new email with a PDF attachment arrives in the Outlook inbox",
+      "config": {
+        "pollMode": "Every Minute",
+        "folder": [
+          "Inbox"
+        ],
+        "readStatus": "Unread emails only",
+        "hasAttachment": true,
+        "downloadAttachments": true,
+        "markAsRead": false,
+        "pollMinute": "0",
+        "pollHour": "9",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "extract-pdf-attachment-incoming",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract the PDF attachment from the incoming email",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "classify-pdf-invoice-purchase",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Classify the PDF as an invoice, purchase order, or receipt and return a confidence score",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Classify file (with AI)",
+        "failOnInvalidSchema": true,
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "route-document-accounts-payable",
+      "nodeTypeId": "flow-control.router",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Route the document to the accounts-payable sheet if the label is invoice, or to the procurement shee",
+      "config": {
+        "routes": [
+          {
+            "label": "Invoice",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:classify-pdf-invoice-purchase/Intelligence.Result.label}}",
+                    "operator": "is equal to",
+                    "right": "invoice"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Purchase Order",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:classify-pdf-invoice-purchase/Intelligence.Result.label}}",
+                    "operator": "is equal to",
+                    "right": "purchase_order"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Other",
+            "conditions": []
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-document-data-accounts",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 320,
+      "laneKey": "Invoice",
+      "note": null,
+      "name": "Send the document data to the accounts-payable sheet",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Accounts Payable",
+        "headers": "Yes",
+        "values": [
+          [
+            "Invoice No",
+            "{{node:extract-pdf-attachment-incoming/Intelligence.Result.invoice_no}}"
+          ],
+          [
+            "Total",
+            "{{node:extract-pdf-attachment-incoming/Intelligence.Result.total}}"
+          ],
+          [
+            "Currency",
+            "{{node:extract-pdf-attachment-incoming/Intelligence.Result.currency}}"
+          ],
+          [
+            "Label",
+            "{{node:classify-pdf-invoice-purchase/Intelligence.Result.label}}"
+          ],
+          [
+            "Confidence",
+            "{{node:classify-pdf-invoice-purchase/Intelligence.Result.confidence}}"
+          ],
+          [
+            "Sender",
+            "{{node:new-email-pdf-attachment/Message.From}}"
+          ],
+          [
+            "Subject",
+            "{{node:new-email-pdf-attachment/Message.Subject}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "send-document-data-procurement",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 5,
+      "x": 1440,
+      "y": 520,
+      "laneKey": "Purchase Order",
+      "note": null,
+      "name": "Send the document data to the procurement sheet",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "Procurement",
+        "headers": "Yes",
+        "values": [
+          [
+            "Invoice No",
+            "{{node:extract-pdf-attachment-incoming/Intelligence.Result.invoice_no}}"
+          ],
+          [
+            "Total",
+            "{{node:extract-pdf-attachment-incoming/Intelligence.Result.total}}"
+          ],
+          [
+            "Currency",
+            "{{node:extract-pdf-attachment-incoming/Intelligence.Result.currency}}"
+          ],
+          [
+            "Label",
+            "{{node:classify-pdf-invoice-purchase/Intelligence.Result.label}}"
+          ],
+          [
+            "Confidence",
+            "{{node:classify-pdf-invoice-purchase/Intelligence.Result.confidence}}"
+          ],
+          [
+            "Sender",
+            "{{node:new-email-pdf-attachment/Message.From}}"
+          ],
+          [
+            "Subject",
+            "{{node:new-email-pdf-attachment/Message.Subject}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "confidence-less-threshold",
+      "nodeTypeId": "flow-control.if",
+      "position": 6,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "confidence less_than threshold",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:classify-pdf-invoice-purchase/Intelligence.Result.confidence}}",
+                "operator": "less_than",
+                "right": "threshold"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "email-classification-label-account",
+      "nodeTypeId": "outlook.send-message",
+      "position": 7,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Email the classification label to the account manager for a second look",
+      "config": {
+        "emailType": "HTML",
+        "to": "",
+        "subject": "",
+        "message": ""
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-email-pdf-attachment",
+      "to": "extract-pdf-attachment-incoming",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-pdf-attachment-incoming",
+      "to": "classify-pdf-invoice-purchase",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-pdf-invoice-purchase",
+      "to": "route-document-accounts-payable",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "classify-pdf-invoice-purchase",
+      "to": "confidence-less-threshold",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "route-document-accounts-payable",
+      "to": "send-document-data-accounts",
+      "kind": "ROUTE",
+      "routeLabel": "Invoice",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "route-document-accounts-payable",
+      "to": "send-document-data-procurement",
+      "kind": "ROUTE",
+      "routeLabel": "Purchase Order",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "confidence-less-threshold",
+      "to": "email-classification-label-account",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

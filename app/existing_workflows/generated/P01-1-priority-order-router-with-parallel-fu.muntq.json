@@ -1,0 +1,261 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:19:21.932Z",
+  "name": "PROMPT_SUITE P01 — 1. Priority Order Router with Parallel Fulfillment",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-order-received-webhook",
+      "nodeTypeId": "webhook.on-request",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a new order is received via webhook",
+      "config": {
+        "method": "POST",
+        "responseCode": "202 Accepted",
+        "ignoreBots": true,
+        "options": [],
+        "acceptFiles": false,
+        "rawBody": false
+      },
+      "credentialType": null
+    },
+    {
+      "key": "fetch-customer-account-tier",
+      "nodeTypeId": "http.api-request",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Fetch the customer's account tier from the external CRM API",
+      "config": {
+        "authType": "None",
+        "method": "GET",
+        "url": "",
+        "options": [],
+        "timeoutSeconds": "30",
+        "pagination": "No",
+        "queryRows": [],
+        "headers": [],
+        "maxPages": "20"
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "route-order-based-account",
+      "nodeTypeId": "flow-control.router",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Route the order based on the account tier (Gold, Silver, or other)",
+      "config": {
+        "routes": [
+          {
+            "label": "Gold",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:fetch-customer-account-tier/AccountTier}}",
+                    "operator": "is equal to",
+                    "right": "gold"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Silver",
+            "conditions": [
+              {
+                "combinator": "AND",
+                "rules": [
+                  {
+                    "left": "{{node:fetch-customer-account-tier/AccountTier}}",
+                    "operator": "is equal to",
+                    "right": "silver"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Other",
+            "conditions": []
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "create-record-sap-expedited",
+      "nodeTypeId": "sap.create-record",
+      "position": 3,
+      "x": 1100,
+      "y": 320,
+      "laneKey": "Gold",
+      "note": null,
+      "name": "Create a record in SAP for expedited processing",
+      "config": {
+        "servicePath": "",
+        "record": "{}",
+        "options": [],
+        "queryRows": [],
+        "headers": [],
+        "skipCsrf": false
+      },
+      "credentialType": "sap"
+    },
+    {
+      "key": "merge-three-processing-paths",
+      "nodeTypeId": "flow-control.join",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Merge the three processing paths",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "send-summary-email-operations",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Send a summary email to the operations team",
+      "config": {
+        "to": "",
+        "subject": "Order Processing Summary",
+        "emailType": "Text",
+        "message": "Order processing summary attached.",
+        "options": [],
+        "cc": "",
+        "bcc": "",
+        "replyTo": "",
+        "senderName": "",
+        "attachmentFields": "",
+        "tableFrom": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "add-row-google-sheets",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 6,
+      "x": 1100,
+      "y": 520,
+      "laneKey": "Silver",
+      "note": null,
+      "name": "Add a row to the Google Sheets order log",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "values": []
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "send-order-manual-approval",
+      "nodeTypeId": "flow-control.approval",
+      "position": 7,
+      "x": 1100,
+      "y": 720,
+      "laneKey": "Other",
+      "note": null,
+      "name": "Send the order for manual approval",
+      "config": {
+        "approvalScope": "Entire batch",
+        "notifyEmail": "",
+        "approvalMessage": "Please approve this order for processing.",
+        "approvalFields": "Body"
+      },
+      "credentialType": null
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-order-received-webhook",
+      "to": "fetch-customer-account-tier",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "fetch-customer-account-tier",
+      "to": "route-order-based-account",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "route-order-based-account",
+      "to": "create-record-sap-expedited",
+      "kind": "ROUTE",
+      "routeLabel": "Gold",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "route-order-based-account",
+      "to": "add-row-google-sheets",
+      "kind": "ROUTE",
+      "routeLabel": "Silver",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "route-order-based-account",
+      "to": "send-order-manual-approval",
+      "kind": "ROUTE",
+      "routeLabel": "Other",
+      "routeOrder": 2,
+      "conditions": null
+    },
+    {
+      "from": "create-record-sap-expedited",
+      "to": "merge-three-processing-paths",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "merge-three-processing-paths",
+      "to": "send-summary-email-operations",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "add-row-google-sheets",
+      "to": "merge-three-processing-paths",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "send-order-manual-approval",
+      "to": "merge-three-processing-paths",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

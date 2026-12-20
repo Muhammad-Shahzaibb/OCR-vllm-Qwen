@@ -1,0 +1,130 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:25:54.879Z",
+  "name": "PROMPT_SUITE P08 — 8. Survey Split, Tag, and Aggregate",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "survey-form-submitted",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a survey form is submitted.",
+      "config": {
+        "title": "Survey Form",
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "split-ratings-array-survey",
+      "nodeTypeId": "transform.split-out",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Split the ratings array from the survey submission into individual items.",
+      "config": {
+        "field": "ratings",
+        "include": "Only the element"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "tag-comment-muntq-intelligence",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Tag each comment using MUNTQ Intelligence.",
+      "config": {
+        "inputType": "Text",
+        "operation": "Classify file (with AI)",
+        "sourceText": "{{node:survey-form-submitted/Form}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "aggregate-items-calculate-average",
+      "nodeTypeId": "transform.aggregate",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Aggregate the items to calculate the average rating per question.",
+      "config": {
+        "mode": "All item data",
+        "into": "Items",
+        "field": "rating"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "save-one-row-question",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Save one row per question to Google Sheets.",
+      "config": {
+        "headers": "Yes",
+        "values": [
+          [
+            "Question",
+            "{{node:aggregate-items-calculate-average/Items}}"
+          ]
+        ],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "survey-form-submitted",
+      "to": "split-ratings-array-survey",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "split-ratings-array-survey",
+      "to": "tag-comment-muntq-intelligence",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "tag-comment-muntq-intelligence",
+      "to": "aggregate-items-calculate-average",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "aggregate-items-calculate-average",
+      "to": "save-one-row-question",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

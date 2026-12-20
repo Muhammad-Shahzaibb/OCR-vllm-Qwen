@@ -1,0 +1,221 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:34:56.260Z",
+  "name": "PROMPT_SUITE P05 — 5. Outlook Attachment Extract and Reply",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "new-email-received-outlook",
+      "nodeTypeId": "outlook.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a new email is received in Outlook",
+      "config": {
+        "pollMode": "Every Minute",
+        "folder": [
+          "Inbox"
+        ],
+        "readStatus": "Unread emails only",
+        "hasAttachment": true,
+        "downloadAttachments": false,
+        "markAsRead": false,
+        "pollMinute": "0",
+        "pollHour": "9",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "fetch-full-content-received",
+      "nodeTypeId": "outlook.get-email",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Fetch the full content of the received email",
+      "config": {
+        "target": "By ID",
+        "readStatus": "Unread and read emails",
+        "hasAttachment": false,
+        "returnAll": false,
+        "limit": "25",
+        "downloadAttachments": false,
+        "mimeContent": false,
+        "messageId": "{{node:new-email-received-outlook/Message.Id}}",
+        "receivedAfter": "{{node:new-email-received-outlook/Message.Received}}",
+        "receivedBefore": "{{node:new-email-received-outlook/Message.Received}}"
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "extract-key-dates-amounts",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract key dates and amounts from the email content using MUNTQ",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" },\n    \"date\": { \"type\": \"string\" }\n  },\n  \"required\": [\"total\"]\n}",
+        "instruction": "Extract the invoice number, total amount, currency, and key dates from the email content.",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:fetch-full-content-received/Message.Body}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "save-extracted-dates-amounts",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Save the extracted dates and amounts as a new row in Google Sheets",
+      "config": {
+        "headers": "Yes",
+        "values": [
+          [
+            "Invoice No",
+            "{{node:extract-key-dates-amounts/Intelligence.Result.invoice_no}}"
+          ],
+          [
+            "Total",
+            "{{node:extract-key-dates-amounts/Intelligence.Result.total}}"
+          ],
+          [
+            "Currency",
+            "{{node:extract-key-dates-amounts/Intelligence.Result.currency}}"
+          ],
+          [
+            "Date",
+            "{{node:extract-key-dates-amounts/Intelligence.Result.date}}"
+          ]
+        ],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "extracted-amount-missing",
+      "nodeTypeId": "flow-control.if",
+      "position": 4,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "extracted_amount is_missing",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:extract-key-dates-amounts/Intelligence.Result.extracted_amount}}",
+                "operator": "is_missing",
+                "right": ""
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-email-notification-finance",
+      "nodeTypeId": "outlook.send-message",
+      "position": 5,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send an email notification to the finance team",
+      "config": {
+        "emailType": "HTML",
+        "to": "",
+        "subject": "",
+        "message": ""
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "reply-sender-confirming-receipt",
+      "nodeTypeId": "outlook.reply-email",
+      "position": 6,
+      "x": 1440,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Reply to the sender confirming receipt",
+      "config": {
+        "body": "Thanks for your message — we have received it and will follow up shortly.",
+        "replyToSenderOnly": true,
+        "options": [],
+        "emailType": "HTML",
+        "saveAsDraft": false,
+        "messageId": "{{node:new-email-received-outlook/Message.Id}}"
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "new-email-received-outlook",
+      "to": "fetch-full-content-received",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "fetch-full-content-received",
+      "to": "extract-key-dates-amounts",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-key-dates-amounts",
+      "to": "save-extracted-dates-amounts",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-key-dates-amounts",
+      "to": "extracted-amount-missing",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extracted-amount-missing",
+      "to": "send-email-notification-finance",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "extracted-amount-missing",
+      "to": "reply-sender-confirming-receipt",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

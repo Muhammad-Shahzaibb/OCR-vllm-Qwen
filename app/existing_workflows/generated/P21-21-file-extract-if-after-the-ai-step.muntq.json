@@ -1,0 +1,158 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:17:43.409Z",
+  "name": "PROMPT_SUITE P21 — 21 — File · Extract (If after the AI step)",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "supplier-emails-pdf-purchase",
+      "nodeTypeId": "outlook.message-received",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a supplier emails a PDF purchase order",
+      "config": {
+        "pollMode": "Every Minute",
+        "folder": [
+          "Inbox"
+        ],
+        "readStatus": "Unread emails only",
+        "hasAttachment": true,
+        "downloadAttachments": true,
+        "markAsRead": false,
+        "pollMinute": "0",
+        "pollHour": "9",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": "microsoft-oauth"
+    },
+    {
+      "key": "extract-po-number-supplier",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract PO number, supplier name, line items, and total from the PDF attachment",
+      "config": {
+        "inputType": "File / attachment",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"po_number\": { \"type\": \"string\" },\n    \"supplier_name\": { \"type\": \"string\" },\n    \"line_items\": { \"type\": \"array\", \"items\": { \"type\": \"object\" } },\n    \"total\": { \"type\": \"number\" }\n  },\n  \"required\": [\"po_number\", \"supplier_name\", \"line_items\", \"total\"]\n}",
+        "failOnInvalidSchema": true
+      },
+      "credentialType": null
+    },
+    {
+      "key": "total-5000",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "total > 5000",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:extract-po-number-supplier/Intelligence.Result.total}}",
+                "operator": "is greater than",
+                "right": "5000"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-order-details-new",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Add the order details as a new row in Google Sheets",
+      "config": {
+        "headers": "Yes",
+        "values": [
+          [
+            "PO Number",
+            "{{node:extract-po-number-supplier/Intelligence.Result.po_number}}"
+          ],
+          [
+            "Supplier Name",
+            "{{node:extract-po-number-supplier/Intelligence.Result.supplier_name}}"
+          ],
+          [
+            "Total",
+            "{{node:extract-po-number-supplier/Intelligence.Result.total}}"
+          ]
+        ],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "send-new-outlook-email",
+      "nodeTypeId": "outlook.send-message",
+      "position": 4,
+      "x": 1100,
+      "y": 280,
+      "laneKey": "false",
+      "note": null,
+      "name": "Send a new Outlook email to a reviewer with the order details",
+      "config": {
+        "subject": "Order Review Required: {{node:extract-po-number-supplier/Intelligence.Result.po_number}}",
+        "message": "Please review the following order details:\n\nPO Number: {{node:extract-po-number-supplier/Intelligence.Result.po_number}}\nSupplier: {{node:extract-po-number-supplier/Intelligence.Result.supplier_name}}\nTotal: {{node:extract-po-number-supplier/Intelligence.Result.total}}",
+        "emailType": "HTML",
+        "saveAsDraft": false,
+        "to": ""
+      },
+      "credentialType": "microsoft-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "supplier-emails-pdf-purchase",
+      "to": "extract-po-number-supplier",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-po-number-supplier",
+      "to": "total-5000",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "total-5000",
+      "to": "add-order-details-new",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "total-5000",
+      "to": "send-new-outlook-email",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    }
+  ]
+}

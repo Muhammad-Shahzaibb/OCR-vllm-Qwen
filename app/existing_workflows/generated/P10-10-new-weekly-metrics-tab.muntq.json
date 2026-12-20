@@ -1,0 +1,100 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:33:29.575Z",
+  "name": "PROMPT_SUITE P10 — 10. New Weekly Metrics Tab",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "monday",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow every Monday",
+      "config": {
+        "pollMode": "Every Week",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 9 * * 1"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "create-new-tab-named",
+      "nodeTypeId": "google-sheets.create-sheet",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Create a new tab named 'Weekly Metrics' in the existing performance spreadsheet",
+      "config": {
+        "title": "Weekly Metrics",
+        "spreadsheetId": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "calculate-last-week-totals",
+      "nodeTypeId": "code.run-code",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Calculate last week's totals using code",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "return { totals: 0 };"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-calculated-totals-new",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Add the calculated totals as a new row in the 'Weekly Metrics' tab",
+      "config": {
+        "sheetName": "Weekly Metrics",
+        "headers": "Yes",
+        "spreadsheetId": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "monday",
+      "to": "create-new-tab-named",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "create-new-tab-named",
+      "to": "calculate-last-week-totals",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "calculate-last-week-totals",
+      "to": "add-calculated-totals-new",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

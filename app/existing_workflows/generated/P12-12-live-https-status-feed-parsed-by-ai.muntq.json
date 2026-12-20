@@ -1,0 +1,177 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:22:45.199Z",
+  "name": "PROMPT_SUITE P12 — 12. Live HTTPS Status Feed Parsed by AI",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "30-minutes",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow every 30 minutes",
+      "config": {
+        "pollMode": "Every X minutes",
+        "pollHour": "9",
+        "pollMinute": "30",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 */2 * * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "fetch-latest-incident-updates",
+      "nodeTypeId": "http.api-request",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Fetch the latest incident updates from the live status page over HTTPS",
+      "config": {
+        "authType": "None",
+        "method": "GET",
+        "url": "",
+        "options": [],
+        "timeoutSeconds": "30",
+        "pagination": "No",
+        "queryRows": [],
+        "headers": [],
+        "includeResponse": false,
+        "maxPages": "20"
+      },
+      "credentialType": "http-auth"
+    },
+    {
+      "key": "parse-raw-response-text",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Parse the raw response text into structured fields: service name, severity, and affected region",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"service_name\": { \"type\": \"string\" },\n    \"severity\": { \"type\": \"string\" },\n    \"affected_region\": { \"type\": \"string\" }\n  },\n  \"required\": [\"service_name\", \"severity\", \"affected_region\"]\n}",
+        "instruction": "Extract the service name, severity, and affected region from the incident update text.",
+        "failOnInvalidSchema": true,
+        "sourceText": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "save-parsed-incident-row",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Save each parsed incident as a row in Google Sheets",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "values": []
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "severity-equals-critical",
+      "nodeTypeId": "flow-control.if",
+      "position": 4,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "severity equals critical",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:parse-raw-response-text/Intelligence.Result.severity}}",
+                "operator": "is equal to",
+                "right": "critical"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "email-call-team-immediately",
+      "nodeTypeId": "gmail.send-message",
+      "position": 5,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Email the on-call team immediately",
+      "config": {
+        "to": "",
+        "subject": "Critical Incident Alert",
+        "emailType": "Text",
+        "message": "A critical incident has been detected. Please check the details in the incident log.",
+        "options": [],
+        "cc": "",
+        "bcc": "",
+        "replyTo": "",
+        "senderName": "",
+        "attachmentFields": "",
+        "tableFrom": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "30-minutes",
+      "to": "fetch-latest-incident-updates",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "fetch-latest-incident-updates",
+      "to": "parse-raw-response-text",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "parse-raw-response-text",
+      "to": "save-parsed-incident-row",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "parse-raw-response-text",
+      "to": "severity-equals-critical",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "severity-equals-critical",
+      "to": "email-call-team-immediately",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

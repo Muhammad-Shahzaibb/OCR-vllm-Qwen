@@ -1,0 +1,130 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:24:51.622Z",
+  "name": "PROMPT_SUITE P19 — 19. Sunday CRM Field Cleanup",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "sunday-midnight",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow every Sunday at midnight",
+      "config": {
+        "pollMode": "Every Week",
+        "pollHour": "0",
+        "pollMinute": "0",
+        "pollWeekday": "Sunday",
+        "pollDayOfMonth": "1",
+        "cron": "0 0 * * 0"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-customer-records-google",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve customer records from Google Sheets",
+      "config": {
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100",
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "mask-email-addresses-trim",
+      "nodeTypeId": "transform.edit-fields",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Mask email addresses and trim name fields in the retrieved records",
+      "config": {
+        "assignments": [],
+        "keep": "Keep all input fields"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "update-cleaned-values-back",
+      "nodeTypeId": "google-sheets.update-row",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Update the cleaned values back into the same rows in Google Sheets",
+      "config": {
+        "headers": "Yes",
+        "rowNumber": "{{node:retrieve-customer-records-google/Row_Number}}",
+        "values": [],
+        "spreadsheetId": "",
+        "sheetName": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "email-data-steward-count",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Email the data steward a count of the cleaned records",
+      "config": {
+        "subject": "Weekly Customer Data Cleanup Report",
+        "emailType": "Text",
+        "message": "The weekly customer data cleanup is complete. Total records processed: {{node:retrieve-customer-records-google/Sheet_Data}}",
+        "options": [],
+        "to": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "sunday-midnight",
+      "to": "retrieve-customer-records-google",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-customer-records-google",
+      "to": "mask-email-addresses-trim",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "mask-email-addresses-trim",
+      "to": "update-cleaned-values-back",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "update-cleaned-values-back",
+      "to": "email-data-steward-count",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}

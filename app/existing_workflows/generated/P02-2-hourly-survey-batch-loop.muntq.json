@@ -1,0 +1,194 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:23:56.871Z",
+  "name": "PROMPT_SUITE P02 — 2. Hourly Survey Batch Loop",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "hourly-schedule",
+      "nodeTypeId": "schedule.every",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow on an hourly schedule",
+      "config": {
+        "pollMode": "Every Hour",
+        "pollHour": "9",
+        "pollMinute": "0",
+        "pollWeekday": "Monday",
+        "pollDayOfMonth": "1",
+        "cron": "0 * * * *"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "retrieve-new-survey-responses",
+      "nodeTypeId": "google-sheets.get-data",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Retrieve new survey responses from Google Sheets",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "returnRows": "First rows",
+        "limit": "100"
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "process-survey-responses-batches",
+      "nodeTypeId": "flow-control.loop",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Process the survey responses in batches of 50",
+      "config": {
+        "carry": "A list of items",
+        "batchSize": "50"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "summarize-comments-current-batch",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 3,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Summarize the comments for the current batch using MUNTQ AI",
+      "config": {
+        "inputType": "Text",
+        "operation": "Summarize (with AI)",
+        "instruction": "Summarize the comments for the current batch of survey responses.",
+        "failOnInvalidSchema": true,
+        "sourceText": "{{node:process-survey-responses-batches/Loop.Items}}",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_no\": { \"type\": \"string\" },\n    \"total\": { \"type\": \"number\" },\n    \"currency\": { \"type\": \"string\" }\n  },\n  \"required\": [\"invoice_no\", \"total\"]\n}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "append-batch-summary-new",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 4,
+      "x": 1440,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Append the batch summary as a new row to the feedback workbook",
+      "config": {
+        "spreadsheetId": "",
+        "sheetName": "",
+        "headers": "Yes",
+        "values": [
+          [
+            "Summary",
+            "{{node:summarize-comments-current-batch/Intelligence.Result}}"
+          ]
+        ]
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "score-less-3",
+      "nodeTypeId": "flow-control.if",
+      "position": 5,
+      "x": 1100,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "score less_than 3",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:process-survey-responses-batches/Loop.Items}}",
+                "operator": "contains",
+                "right": "score below 3"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "email-support-lead-about",
+      "nodeTypeId": "gmail.send-message",
+      "position": 6,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Email the support lead about the low scores in the batch",
+      "config": {
+        "to": "",
+        "subject": "Low Scores Detected in Survey Batch",
+        "emailType": "Text",
+        "message": "Please review the survey batch for scores below 3.",
+        "options": []
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "hourly-schedule",
+      "to": "retrieve-new-survey-responses",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "retrieve-new-survey-responses",
+      "to": "process-survey-responses-batches",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "process-survey-responses-batches",
+      "to": "summarize-comments-current-batch",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "process-survey-responses-batches",
+      "to": "score-less-3",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "summarize-comments-current-batch",
+      "to": "append-batch-summary-new",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "score-less-3",
+      "to": "email-support-lead-about",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    }
+  ]
+}

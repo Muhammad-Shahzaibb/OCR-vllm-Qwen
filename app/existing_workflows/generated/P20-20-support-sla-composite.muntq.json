@@ -1,0 +1,212 @@
+{
+  "muntqScenario": 1,
+  "exportedAt": "2026-12-18T15:31:32.968Z",
+  "name": "PROMPT_SUITE P20 — 20. Support SLA Composite",
+  "credentialsRemoved": [],
+  "nodes": [
+    {
+      "key": "customer-submits-support-case",
+      "nodeTypeId": "form.on-submit",
+      "position": 0,
+      "x": 80,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Start the workflow when a customer submits a support case",
+      "config": {
+        "title": "Support Case Submission",
+        "buttonLabel": "Submit",
+        "afterSubmit": "Show a message",
+        "message": "Thank you. We have got your answers.",
+        "redirectUrl": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "extract-case-id-severity",
+      "nodeTypeId": "muntq.ai-operation",
+      "position": 1,
+      "x": 420,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Extract case ID, severity, and description from the submitted case",
+      "config": {
+        "inputType": "Text",
+        "operation": "Extract (with AI)",
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"case_id\": { \"type\": \"string\" },\n    \"severity\": { \"type\": \"string\" },\n    \"description\": { \"type\": \"string\" }\n  },\n  \"required\": [\"case_id\", \"severity\", \"description\"]\n}",
+        "sourceText": "{{node:customer-submits-support-case/Form}}"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "severity-equals-critical",
+      "nodeTypeId": "flow-control.if",
+      "position": 2,
+      "x": 760,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "severity equals critical",
+      "config": {
+        "conditions": [
+          {
+            "combinator": "AND",
+            "rules": [
+              {
+                "left": "{{node:extract-case-id-severity/Intelligence.Result.severity}}",
+                "operator": "is equal to",
+                "right": "critical"
+              }
+            ]
+          }
+        ]
+      },
+      "credentialType": null
+    },
+    {
+      "key": "send-critical-case-approval",
+      "nodeTypeId": "flow-control.approval",
+      "position": 3,
+      "x": 1100,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Send the critical case for approval as an emergency fix",
+      "config": {
+        "approvalScope": "Entire batch",
+        "approvalMessage": "Emergency fix approval required for critical support case.",
+        "approvalFields": "Intelligence.Result",
+        "notifyEmail": ""
+      },
+      "credentialType": null
+    },
+    {
+      "key": "notify-call-engineer-email",
+      "nodeTypeId": "gmail.send-message",
+      "position": 4,
+      "x": 1440,
+      "y": 40,
+      "laneKey": "true",
+      "note": null,
+      "name": "Notify the on-call engineer by email",
+      "config": {
+        "subject": "Critical Support Case: {{node:extract-case-id-severity/Intelligence.Result}}",
+        "emailType": "Text",
+        "message": "A critical support case has been approved for emergency fix. Please review the details.",
+        "to": ""
+      },
+      "credentialType": "google-oauth"
+    },
+    {
+      "key": "merge-critical-non-critical",
+      "nodeTypeId": "flow-control.join",
+      "position": 5,
+      "x": 1780,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Merge the critical and non-critical branches before SLA computation",
+      "config": {},
+      "credentialType": null
+    },
+    {
+      "key": "compute-sla-countdown-case",
+      "nodeTypeId": "code.run-code",
+      "position": 6,
+      "x": 2120,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Compute the SLA countdown for the case",
+      "config": {
+        "mode": "Run Once for All Items",
+        "language": "JavaScript",
+        "jsCode": "const now = new Date();\nconst slaHours = 24; // Default SLA, adjust as needed\nconst slaDeadline = new Date(now.getTime() + slaHours * 60 * 60 * 1000);\n\nfor (const item of $input.all()) {\n  item.json.sla_deadline = slaDeadline.toISOString();\n  item.json.sla_countdown_hours = slaHours;\n}\n\nreturn $input.all();"
+      },
+      "credentialType": null
+    },
+    {
+      "key": "add-case-sla-countdown",
+      "nodeTypeId": "google-sheets.add-row",
+      "position": 7,
+      "x": 2460,
+      "y": 120,
+      "laneKey": "main",
+      "note": null,
+      "name": "Add the case with its SLA countdown to Google Sheets",
+      "config": {
+        "sheetName": "Support Cases",
+        "headers": "Yes",
+        "spreadsheetId": ""
+      },
+      "credentialType": "google-oauth"
+    }
+  ],
+  "edges": [
+    {
+      "from": "customer-submits-support-case",
+      "to": "extract-case-id-severity",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "extract-case-id-severity",
+      "to": "severity-equals-critical",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "severity-equals-critical",
+      "to": "send-critical-case-approval",
+      "kind": "ROUTE",
+      "routeLabel": "true",
+      "routeOrder": 0,
+      "conditions": null
+    },
+    {
+      "from": "severity-equals-critical",
+      "to": "merge-critical-non-critical",
+      "kind": "ROUTE",
+      "routeLabel": "false",
+      "routeOrder": 1,
+      "conditions": null
+    },
+    {
+      "from": "send-critical-case-approval",
+      "to": "notify-call-engineer-email",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "notify-call-engineer-email",
+      "to": "merge-critical-non-critical",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "merge-critical-non-critical",
+      "to": "compute-sla-countdown-case",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    },
+    {
+      "from": "compute-sla-countdown-case",
+      "to": "add-case-sla-countdown",
+      "kind": "MAIN",
+      "routeLabel": null,
+      "routeOrder": null,
+      "conditions": null
+    }
+  ]
+}
