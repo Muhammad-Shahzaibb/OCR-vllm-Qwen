@@ -9,7 +9,6 @@ Three endpoints only (backend feature, no save/execute/edit APIs):
 
 from __future__ import annotations
 
-import hmac
 import logging
 from typing import Annotated, Any
 
@@ -17,7 +16,6 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 
 from ..auth import require_ai_node_api_key
 from .config import get_workflow_settings
-from .examples import example_files
 from .pipeline import get_pipeline
 from .schemas import (
     CatalogStatusResponse,
@@ -74,7 +72,7 @@ async def generate_workflow(request: GenerateWorkflowRequest) -> GenerateWorkflo
             workflow_name=request.workflow_name,
             options=options,
         )
-    except Exception as exc:  # noqa: BLE001 — never leak internals to the client
+    except Exception as exc:  # noqa: BLE001 — same error shape as before
         logger.exception("workflow generation failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -117,30 +115,11 @@ async def generate_workflow(request: GenerateWorkflowRequest) -> GenerateWorkflo
     dependencies=[AuthDep],
 )
 async def workflow_health() -> WorkflowHealthResponse:
-    from .retrieval.embeddings import get_embedding_backend
-
-    settings = get_workflow_settings()
     pipeline = get_pipeline()
-
-    try:
-        pipeline.catalog.ensure_loaded()
-        catalog_loaded = pipeline.catalog.status.exists and pipeline.catalog.status.node_count > 0
-        node_count = pipeline.catalog.status.node_count
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("catalog not loadable: %s", exc)
-        catalog_loaded, node_count = False, 0
-
-    try:
-        backend_name = get_embedding_backend(settings).name
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("embedding backend unavailable: %s", exc)
-        backend_name = "none"
-
-    try:
-        index_ready = bool(pipeline.retriever.index_status().get("ready"))
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("retrieval index unavailable: %s", exc)
-        index_ready = False
+    catalog = pipeline.catalog.status()
+    catalog_loaded = bool(catalog.get("exists")) and catalog.get("node_count", 0) > 0
+    index = pipeline.retriever.index_status()
+    index_ready = bool(index.get("ready"))
 
     try:
         from ..config import get_settings as get_app_settings
@@ -153,8 +132,8 @@ async def workflow_health() -> WorkflowHealthResponse:
     return WorkflowHealthResponse(
         status="degraded" if degraded else "ok",
         catalog_loaded=catalog_loaded,
-        catalog_node_count=node_count,
-        embedding_backend=backend_name,
+        catalog_node_count=catalog.get("node_count", 0),
+        embedding_backend=index["backend"],
         index_ready=index_ready,
         llm_model=llm_model,
     )
@@ -170,34 +149,13 @@ async def workflow_health() -> WorkflowHealthResponse:
     dependencies=[AuthDep],
 )
 async def workflow_catalog_status() -> CatalogStatusResponse:
-    settings = get_workflow_settings()
     pipeline = get_pipeline()
-
-    try:
-        pipeline.catalog.ensure_loaded()
-        catalog = pipeline.catalog.status.as_dict()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("catalog status failed: %s", exc)
-        catalog = {"exists": False, "error": str(exc)}
-
-    try:
-        index = pipeline.retriever.ensure_index()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("index status failed: %s", exc)
-        index = {"ready": False, "error": str(exc)}
-
-    examples: list[str] = []
-    examples_dir = settings.examples_dir
-    if examples_dir.exists():
-        examples = sorted(
-            str(p.relative_to(examples_dir)).replace("\\", "/")
-            for p in example_files(examples_dir)
-        )
-
+    catalog = pipeline.catalog.status()
+    index = pipeline.retriever.ensure_index()
     ok = bool(catalog.get("exists")) and bool(index.get("ready"))
     return CatalogStatusResponse(
         status="ok" if ok else "degraded",
         catalog=catalog,
         index=index,
-        examples=examples,
+        examples=sorted(item["id"] for item in pipeline.retriever.items),
     )

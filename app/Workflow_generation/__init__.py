@@ -1,15 +1,16 @@
-"""Natural-language → Muntq workflow JSON generation.
+"""Natural-language -> MUNTQ workflow JSON generation.
 
-Backend-only feature: a single LangGraph pipeline (analyze → retrieve → plan →
-configure → build → generate → validate → bounded correction) driven by the
-authoritative node catalog in ``node_catalog/nodes-catalog.json``.
+One architect model call produces a nested spec, deterministic code compiles
+and verifies it, and failures are fed back for repair.  See README.md.
 """
 
-from .pipeline import PipelineResult, WorkflowGenerationPipeline, get_pipeline, reset_pipeline
+__all__ = ["PipelineResult", "WorkflowGenerationPipeline", "get_pipeline", "reset_pipeline"]
 
-__all__ = [
-    "PipelineResult",
-    "WorkflowGenerationPipeline",
-    "get_pipeline",
-    "reset_pipeline",
-]
+
+def __getattr__(name: str):
+    # Lazy, so the dependency-free engine and tools import without FastAPI/pydantic.
+    if name in __all__:
+        from . import pipeline
+
+        return getattr(pipeline, name)
+    raise AttributeError(name)

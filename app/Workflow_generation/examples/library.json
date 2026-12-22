@@ -1,0 +1,4059 @@
+[
+ {
+  "id": "more-1",
+  "title": "1. Priority Order Router with Parallel Fulfillment",
+  "prompt": "Whenever a new order is received through a webhook, fetch the customer's account tier from the external CRM API using an HTTP request. Use a Router to split the flow three ways on the account tier: gold-tier orders create a record in SAP for expedited processing, silver-tier orders add a row to the Google Sheets order log, and all other orders go for manual approval first. Merge the paths with a Join and send one summary email to the operations team.",
+  "spec": {
+   "name": "Priority Order Router with Parallel Fulfillment",
+   "trigger": {
+    "id": "order-webhook",
+    "node": "webhook.on-request",
+    "name": "Receive a new order"
+   },
+   "steps": [
+    {
+     "id": "crm-tier",
+     "node": "http.api-request",
+     "name": "Fetch account tier from CRM",
+     "config": {
+      "url": "https://api.example.com/customers/{{node:order-webhook/Body.customerId}}",
+      "includeResponse": false
+     }
+    },
+    {
+     "id": "normalize-tier",
+     "node": "code.run-code",
+     "name": "Normalize the account tier",
+     "config": {
+      "jsCode": "return $input.all().map((item) => {\n  const tier = String(item.json.accountTier ?? '').toLowerCase();\n  const bucket = tier === 'gold' || tier === 'silver' ? tier : 'manual';\n  return { json: { ...item.json, TierBucket: bucket } };\n});"
+     }
+    },
+    {
+     "id": "tier-router",
+     "node": "flow-control.router",
+     "name": "Route by account tier",
+     "routes": [
+      {
+       "label": "Gold",
+       "when": [
+        [
+         "{{node:normalize-tier/TierBucket}}",
+         "is equal to",
+         "gold"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "create-expedited-order",
+         "node": "sap.system",
+         "name": "Create expedited SAP order",
+         "config": {
+          "record": "{\n  \"SalesOrderType\": \"OR\",\n  \"SoldToParty\": \"{{node:order-webhook/Body.customerId}}\",\n  \"PurchaseOrderByCustomer\": \"{{node:order-webhook/Body.orderId}}\"\n}",
+          "entitySet": "A_SalesOrder",
+          "operation": "Create record",
+          "odataService": "API_SALES_ORDER_SRV"
+         }
+        }
+       ]
+      },
+      {
+       "label": "Silver",
+       "when": [
+        [
+         "{{node:normalize-tier/TierBucket}}",
+         "is equal to",
+         "silver"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "log-silver-order",
+         "node": "google-sheets.add-row",
+         "name": "Log silver-tier order",
+         "config": {
+          "values": [
+           [
+            "Order ID",
+            "{{node:order-webhook/Body.orderId}}"
+           ],
+           [
+            "Customer ID",
+            "{{node:order-webhook/Body.customerId}}"
+           ],
+           [
+            "Tier",
+            "silver"
+           ],
+           [
+            "Status",
+            "Logged"
+           ]
+          ],
+          "sheetName": "Order Log"
+         }
+        }
+       ]
+      },
+      {
+       "label": "Manual",
+       "when": [
+        [
+         "{{node:normalize-tier/TierBucket}}",
+         "is equal to",
+         "manual"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "manual-order-approval",
+         "node": "flow-control.approval",
+         "name": "Request manual approval",
+         "config": {
+          "notifyEmail": "approver@example.com",
+          "approvalFields": "Tier=TierBucket\nOrder={{node:order-webhook/Body.orderId}}\nCustomer={{node:order-webhook/Body.customerId}}",
+          "approvalMessage": "Review order {{node:order-webhook/Body.orderId}} for customer {{node:order-webhook/Body.customerId}}."
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "orders-join",
+     "node": "flow-control.join",
+     "name": "Join fulfillment paths"
+    },
+    {
+     "id": "notify-operations",
+     "node": "gmail.send-message",
+     "name": "Email operations summary",
+     "config": {
+      "to": "operations@example.com",
+      "message": "Order {{node:order-webhook/Body.orderId}} for customer {{node:order-webhook/Body.customerId}} was routed as {{node:normalize-tier/TierBucket}}. Check the branch result for processing details.",
+      "subject": "Order {{node:order-webhook/Body.orderId}} processing summary"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-2",
+  "title": "2. Hourly Survey Batch Loop",
+  "prompt": "Every hour, retrieve new survey responses from Google Sheets. Use a Loop node to process them in batches of 50. For each batch, run a MUNTQ AI operation to summarize the comments, add one summary row to the feedback workbook, and if any score in the batch is below 3, email the support lead about it.",
+  "spec": {
+   "name": "Hourly Survey Batch Loop",
+   "trigger": {
+    "id": "hourly-trigger",
+    "node": "schedule.every",
+    "name": "Run every hour",
+    "config": {
+     "pollMode": "Every Hour"
+    }
+   },
+   "steps": [
+    {
+     "id": "read-surveys",
+     "node": "google-sheets.get-data",
+     "name": "Read new survey responses",
+     "config": {
+      "sheetName": "New Survey Responses",
+      "limit": "0"
+     }
+    },
+    {
+     "id": "batch-surveys",
+     "node": "flow-control.loop",
+     "name": "Group responses in batches of 50"
+    },
+    {
+     "id": "format-batch",
+     "node": "code.run-code",
+     "name": "Prepare comments and low-score flag",
+     "config": {
+      "jsCode": "const rows = $json.Loop?.Items ?? [];\nconst responses = rows.map((row) => row?.Sheet_Data ?? row);\nconst comments = responses.map((row, index) => `${index + 1}. Question: ${row.Question ?? ''}; score: ${row.Score ?? ''}; comment: ${row.Comment ?? ''}`).join('\\n');\nconst hasLowScore = responses.some((row) => Number(row.Score) < 3) ? 'yes' : 'no';\nreturn [{ json: { BatchNumber: $json.Loop?.Index ?? 1, ResponseCount: rows.length, Comments: comments, HasLowScore: hasLowScore } }];"
+     }
+    },
+    {
+     "id": "summarize-comments",
+     "node": "muntq.ai-operation",
+     "name": "Summarize this batch with MUNTQ AI",
+     "config": {
+      "inputType": "Text",
+      "operation": "Rewrite (with AI)",
+      "sourceText": "{{node:format-batch/Comments}}",
+      "style": "Summarize the survey comments in a concise, neutral paragraph. Mention recurring themes and avoid inventing facts."
+     }
+    },
+    {
+     "id": "write-batch-summary",
+     "node": "google-sheets.add-row",
+     "name": "Add one batch summary row",
+     "config": {
+      "sheetName": "Feedback Summary",
+      "values": [
+       [
+        "Batch",
+        "{{node:format-batch/BatchNumber}}"
+       ],
+       [
+        "Response Count",
+        "{{node:format-batch/ResponseCount}}"
+       ],
+       [
+        "Summary",
+        "{{node:summarize-comments/Intelligence.Result}}"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "low-score-check",
+     "node": "flow-control.if",
+     "name": "Did this batch contain a score below 3?",
+     "when": [
+      [
+       "{{node:format-batch/HasLowScore}}",
+       "is equal to",
+       "yes"
+      ]
+     ],
+     "then": [
+      {
+       "id": "email-support-lead",
+       "node": "gmail.send-message",
+       "name": "Alert support lead",
+       "config": {
+        "to": "support-lead@example.com",
+        "subject": "Survey batch contains a score below 3",
+        "message": "Batch {{node:format-batch/BatchNumber}} includes one or more survey scores below 3.\n\nSummary: {{node:summarize-comments/Intelligence.Result}}"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-4",
+  "title": "4. Gmail Triage with Reply and Escalation",
+  "prompt": "Whenever a new email arrives in Gmail, use MUNTQ to classify it as a question, complaint, or spam. For questions, send a reply email to the sender with the canned help-center answer and save the exchange as a row in Google Sheets. For complaints, send an email to the escalation manager and create a record in SAP for tracking. Ignore spam.",
+  "spec": {
+   "name": "Gmail Triage with Reply and Escalation",
+   "trigger": {
+    "id": "new-gmail-message",
+    "node": "gmail.message-received",
+    "name": "Watch Gmail inbox",
+    "config": {
+     "pollMode": "Every Minute",
+     "markAsRead": true
+    }
+   },
+   "steps": [
+    {
+     "id": "fetch-gmail-message",
+     "node": "gmail.get-email",
+     "name": "Fetch full message body",
+     "config": {
+      "target": "By ID",
+      "messageId": "{{node:new-gmail-message/Message.Id}}",
+      "limit": "1"
+     }
+    },
+    {
+     "id": "classify-gmail-message",
+     "node": "muntq.ai-operation",
+     "name": "Classify message with MUNTQ",
+     "config": {
+      "inputType": "Text",
+      "operation": "Extract (with AI)",
+      "sourceText": "Subject: {{node:fetch-gmail-message/Message.Subject}}\nFrom: {{node:fetch-gmail-message/Message.From}}\nMessage: {{node:fetch-gmail-message/Message.Body}}",
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"category\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"question\",\n        \"complaint\",\n        \"spam\"\n      ]\n    },\n    \"summary\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"category\",\n    \"summary\"\n  ],\n  \"additionalProperties\": false\n}",
+      "instruction": "Classify as question, complaint, or spam. Use complaint for an explicit negative experience or unresolved service issue. Treat obvious bulk junk as spam."
+     }
+    },
+    {
+     "id": "category-router",
+     "node": "flow-control.router",
+     "name": "Route by message category",
+     "routes": [
+      {
+       "label": "Question",
+       "when": [
+        [
+         "{{node:classify-gmail-message/Intelligence.Result.category}}",
+         "is equal to",
+         "question"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "reply-to-question",
+         "node": "gmail.send-message",
+         "name": "Send help-center answer",
+         "config": {
+          "to": "{{node:fetch-gmail-message/Message.From}}",
+          "subject": "Re: {{node:fetch-gmail-message/Message.Subject}}",
+          "message": "Thanks for contacting us. Please visit our help center at https://help.example.com for the most common questions and step-by-step guides. If this does not resolve your issue, reply with any relevant details and our team will follow up."
+         }
+        },
+        {
+         "id": "log-question-exchange",
+         "node": "google-sheets.add-row",
+         "name": "Save question and answer",
+         "config": {
+          "sheetName": "Support Exchanges",
+          "values": [
+           [
+            "From",
+            "{{node:fetch-gmail-message/Message.From}}"
+           ],
+           [
+            "Subject",
+            "{{node:fetch-gmail-message/Message.Subject}}"
+           ],
+           [
+            "Question",
+            "{{node:fetch-gmail-message/Message.Body}}"
+           ],
+           [
+            "Category",
+            "question"
+           ],
+           [
+            "Summary",
+            "{{node:classify-gmail-message/Intelligence.Result.summary}}"
+           ]
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "label": "Complaint",
+       "when": [
+        [
+         "{{node:classify-gmail-message/Intelligence.Result.category}}",
+         "is equal to",
+         "complaint"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "escalate-complaint",
+         "node": "gmail.send-message",
+         "name": "Email escalation manager",
+         "config": {
+          "to": "escalation-manager@example.com",
+          "subject": "Customer complaint: {{node:fetch-gmail-message/Message.Subject}}",
+          "message": "A customer complaint needs review.\nFrom: {{node:fetch-gmail-message/Message.From}}\nSummary: {{node:classify-gmail-message/Intelligence.Result.summary}}\n\nOriginal message:\n{{node:fetch-gmail-message/Message.Body}}"
+         }
+        },
+        {
+         "id": "create-complaint-record",
+         "node": "sap.system",
+         "name": "Create SAP complaint tracking record",
+         "config": {
+          "odataService": "API_CUSTOMER_SERVICE_SRV",
+          "entitySet": "A_ServiceRequest",
+          "operation": "Create record",
+          "record": "{\n  \"ServiceRequestDescription\": \"{{node:classify-gmail-message/Intelligence.Result.summary}}\",\n  \"CustomerEmail\": \"{{node:fetch-gmail-message/Message.From}}\",\n  \"ServiceRequestPriority\": \"HIGH\"\n}"
+         }
+        }
+       ]
+      },
+      {
+       "label": "Spam",
+       "when": [
+        [
+         "{{node:classify-gmail-message/Intelligence.Result.category}}",
+         "is equal to",
+         "spam"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "log-spam-message",
+         "node": "google-sheets.add-row",
+         "name": "Log spam for review",
+         "config": {
+          "sheetName": "Spam Review",
+          "values": [
+           [
+            "From",
+            "{{node:fetch-gmail-message/Message.From}}"
+           ],
+           [
+            "Subject",
+            "{{node:fetch-gmail-message/Message.Subject}}"
+           ],
+           [
+            "Message",
+            "{{node:fetch-gmail-message/Message.Body}}"
+           ],
+           [
+            "Category",
+            "spam"
+           ],
+           [
+            "Summary",
+            "{{node:classify-gmail-message/Intelligence.Result.summary}}"
+           ]
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-5",
+  "title": "5. Outlook Attachment Extract and Reply",
+  "prompt": "Whenever a new email arrives in Outlook with an attachment, use Outlook to fetch the full message, extract the key dates and amounts with MUNTQ, and save the extracted fields as a row in Google Sheets. Reply to the sender confirming receipt. If the extracted amount is missing, send an email to the finance team instead of the reply.",
+  "spec": {
+   "name": "Outlook Attachment Extract and Reply",
+   "trigger": {
+    "id": "new-outlook-email",
+    "node": "outlook.message-received",
+    "name": "Watch for Outlook emails with attachments",
+    "config": {
+     "pollMode": "Every Minute",
+     "hasAttachment": true,
+     "markAsRead": true,
+     "downloadAttachments": true
+    }
+   },
+   "steps": [
+    {
+     "id": "fetch-outlook-message",
+     "node": "outlook.get-email",
+     "name": "Fetch full Outlook message and files",
+     "config": {
+      "target": "By ID",
+      "messageId": "{{node:new-outlook-email/Message.Id}}",
+      "hasAttachment": true,
+      "limit": "1",
+      "downloadAttachments": true
+     }
+    },
+    {
+     "id": "extract-fields",
+     "node": "muntq.ai-operation",
+     "name": "Extract dates and amounts",
+     "config": {
+      "inputType": "File / attachment",
+      "operation": "Extract (with AI)",
+      "attachmentKey": "attachment_1",
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"keyDates\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    },\n    \"amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"currency\": {\n      \"type\": \"string\"\n    },\n    \"reference\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"keyDates\",\n    \"amount\",\n    \"currency\",\n    \"reference\"\n  ],\n  \"additionalProperties\": false\n}",
+      "instruction": "Extract key dates, monetary amount, currency, and reference number from the first attachment. Return amount as null when it is absent."
+     }
+    },
+    {
+     "id": "check-amount",
+     "node": "code.run-code",
+     "name": "Check whether amount is missing",
+     "config": {
+      "jsCode": "return $input.all().map((item) => {\n  const amount = item.json.Intelligence?.Result?.amount;\n  return { ...item, json: { ...item.json, AmountMissing: amount === null || amount === undefined || String(amount).trim() === '' ? 'yes' : 'no' } };\n});"
+     }
+    },
+    {
+     "id": "log-extracted-attachment",
+     "node": "google-sheets.add-row",
+     "name": "Log extracted fields",
+     "config": {
+      "sheetName": "Outlook Extracts",
+      "values": [
+       [
+        "Message ID",
+        "{{node:fetch-outlook-message/Message.Id}}"
+       ],
+       [
+        "Sender",
+        "{{node:fetch-outlook-message/Message.From}}"
+       ],
+       [
+        "Subject",
+        "{{node:fetch-outlook-message/Message.Subject}}"
+       ],
+       [
+        "Key Dates",
+        "{{node:extract-fields/Intelligence.Result.keyDates}}"
+       ],
+       [
+        "Amount",
+        "{{node:extract-fields/Intelligence.Result.amount}}"
+       ],
+       [
+        "Currency",
+        "{{node:extract-fields/Intelligence.Result.currency}}"
+       ],
+       [
+        "Reference",
+        "{{node:extract-fields/Intelligence.Result.reference}}"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "amount-present",
+     "node": "flow-control.if",
+     "name": "Was an amount extracted?",
+     "when": [
+      [
+       "{{node:check-amount/AmountMissing}}",
+       "is equal to",
+       "no"
+      ]
+     ],
+     "then": [
+      {
+       "id": "reply-receipt",
+       "node": "outlook.reply-email",
+       "name": "Confirm receipt to sender",
+       "config": {
+        "body": "We received your document and extracted the requested details. Reference: {{node:extract-fields/Intelligence.Result.reference}}.",
+        "messageId": "{{node:fetch-outlook-message/Message.Id}}"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "notify-finance-missing-amount",
+       "node": "gmail.send-message",
+       "name": "Notify finance when amount is missing",
+       "config": {
+        "to": "finance@example.com",
+        "subject": "Attachment requires finance review: {{node:fetch-outlook-message/Message.Subject}}",
+        "message": "The attachment from {{node:fetch-outlook-message/Message.From}} did not contain a readable amount. Please review it manually."
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-6",
+  "title": "6. Nightly SAP Customer Sync",
+  "prompt": "Every night at 11 PM, read new customer records from SAP, compare them against the Google Sheets customer list using a Code node, create a new spreadsheet named \"Credit Review Queue\" for customers whose credit limit exceeds 50,000, and add those customers as rows in it. Update their review status in SAP through the OData service and email the finance controller a summary.",
+  "spec": {
+   "name": "Nightly SAP Customer Sync",
+   "trigger": {
+    "id": "nightly-trigger",
+    "node": "schedule.every",
+    "name": "Run nightly at 11 PM",
+    "config": {
+     "pollMode": "Every Day",
+     "pollHour": "23"
+    }
+   },
+   "steps": [
+    {
+     "id": "create-credit-queue",
+     "node": "google-sheets.create-spreadsheet",
+     "name": "Create Credit Review Queue",
+     "config": {
+      "title": "Credit Review Queue",
+      "firstSheetName": "Credit Review Queue"
+     }
+    },
+    {
+     "id": "add-queue-headers",
+     "node": "google-sheets.add-row",
+     "name": "Write queue column headings",
+     "config": {
+      "spreadsheetId": "{{node:create-credit-queue/Spreadsheet.Id}}",
+      "sheetName": "Credit Review Queue",
+      "headers": "No",
+      "values": [
+       [
+        "Customer ID",
+        "Customer ID"
+       ],
+       [
+        "Credit Limit",
+        "Credit Limit"
+       ],
+       [
+        "Review Status",
+        "Review Status"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "source-router",
+     "node": "flow-control.router",
+     "name": "Read SAP and current customer list",
+     "routes": [
+      {
+       "label": "SAP",
+       "steps": [
+        {
+         "id": "read-sap-customers",
+         "node": "sap.system",
+         "name": "Read SAP customer credit accounts",
+         "config": {
+          "odataService": "API_CREDIT_MANAGEMENT_ACCOUNT",
+          "entitySet": "A_CreditManagementAccount",
+          "top": "1000",
+          "fetchAll": "Yes"
+         }
+        },
+        {
+         "id": "tag-sap-source",
+         "node": "transform.edit-fields",
+         "name": "Mark SAP customer records",
+         "config": {
+          "assignments": [
+           [
+            "Source",
+            "SAP"
+           ]
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "label": "Sheets",
+       "steps": [
+        {
+         "id": "read-existing-customers",
+         "node": "google-sheets.get-data",
+         "name": "Read existing Google customer list",
+         "config": {
+          "sheetName": "Customers",
+          "limit": "0"
+         }
+        },
+        {
+         "id": "tag-sheet-source",
+         "node": "transform.edit-fields",
+         "name": "Mark existing customer rows",
+         "config": {
+          "assignments": [
+           [
+            "Source",
+            "Sheet"
+           ]
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "customer-join",
+     "node": "flow-control.join",
+     "name": "Combine SAP and spreadsheet records"
+    },
+    {
+     "id": "find-review-customers",
+     "node": "code.run-code",
+     "name": "Select new customers above the credit limit",
+     "config": {
+      "jsCode": "const rows = $input.all().map((item) => item.json);\nconst sapRows = rows.filter((row) => row.Source === 'SAP');\nconst known = new Set(rows.filter((row) => row.Source === 'Sheet').map((row) => String(row.Sheet_Data?.CustomerID ?? row.Sheet_Data?.CustomerId ?? row.Sheet_Data?.BusinessPartner ?? '').trim()).filter(Boolean));\nreturn sapRows.filter((row) => {\n  const id = String(row.CustomerID ?? row.CustomerId ?? row.BusinessPartner ?? '').trim();\n  const limit = Number(row.CreditLimit ?? row.CreditLimitAmount ?? row.Credit_Limit);\n  return id !== '' && Number.isFinite(limit) && limit > 50000 && !known.has(id);\n}).map((row) => ({ json: { ...row, ReviewCustomerId: String(row.CustomerID ?? row.CustomerId ?? row.BusinessPartner), ReviewCreditLimit: Number(row.CreditLimit ?? row.CreditLimitAmount ?? row.Credit_Limit), ReviewStatus: 'Pending Review' } }));"
+     }
+    },
+    {
+     "id": "review-router",
+     "node": "flow-control.router",
+     "name": "Write queue and update SAP",
+     "routes": [
+      {
+       "label": "Process",
+       "steps": [
+        {
+         "id": "add-credit-review-row",
+         "node": "google-sheets.add-row",
+         "name": "Add customer to review queue",
+         "config": {
+          "spreadsheetId": "{{node:create-credit-queue/Spreadsheet.Id}}",
+          "sheetName": "Credit Review Queue",
+          "headers": "No",
+          "values": [
+           [
+            "Customer ID",
+            "{{node:find-review-customers/ReviewCustomerId}}"
+           ],
+           [
+            "Credit Limit",
+            "{{node:find-review-customers/ReviewCreditLimit}}"
+           ],
+           [
+            "Review Status",
+            "Pending Review"
+           ]
+          ]
+         }
+        },
+        {
+         "id": "update-sap-review-status",
+         "node": "sap.system",
+         "name": "Update SAP review status",
+         "config": {
+          "odataService": "API_CREDIT_MANAGEMENT_ACCOUNT",
+          "entitySet": "A_CreditManagementAccount",
+          "operation": "Update record",
+          "recordKey": "{{node:find-review-customers/ReviewCustomerId}}",
+          "record": "{\"ReviewStatus\":\"Pending Review\"}"
+         }
+        }
+       ]
+      },
+      {
+       "label": "Summary",
+       "steps": [
+        {
+         "id": "format-review-summary",
+         "node": "code.run-code",
+         "name": "Prepare finance summary",
+         "config": {
+          "jsCode": "const rows = $input.all().map((item) => item.json);\nreturn [{ json: { Summary: rows.map((row) => `${row.ReviewCustomerId}: ${row.ReviewCreditLimit}`).join('\\n'), Count: rows.length } }];"
+         }
+        },
+        {
+         "id": "email-finance-summary",
+         "node": "gmail.send-message",
+         "name": "Email finance controller summary",
+         "config": {
+          "to": "finance-controller@example.com",
+          "subject": "Credit review queue updated",
+          "message": "{{node:format-review-summary/Count}} new customers were added to Credit Review Queue:\n\n{{node:format-review-summary/Summary}}"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "review-join",
+     "node": "flow-control.join",
+     "name": "Wait for both processing paths"
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-7",
+  "title": "7. Authenticated API Submission with CSRF",
+  "prompt": "Every 15 minutes, get a CSRF token from the partner portal, then use an HTTP request to submit the pending queue items to the protected endpoint. If the endpoint returns success, add a row to Google Sheets logging the submission; if it fails, email the integration team with the response code.",
+  "spec": {
+   "name": "Authenticated API Submission with CSRF",
+   "trigger": {
+    "id": "queue-schedule",
+    "node": "schedule.every",
+    "name": "Run every 15 minutes",
+    "config": {
+     "pollMode": "Every X minutes",
+     "pollMinute": "15"
+    }
+   },
+   "steps": [
+    {
+     "id": "read-submission-queue",
+     "node": "google-sheets.get-data",
+     "name": "Read pending submission queue",
+     "config": {
+      "sheetName": "Pending Queue",
+      "limit": "0"
+     }
+    },
+    {
+     "id": "request-csrf",
+     "node": "http.csrf-token",
+     "name": "Fetch CSRF token and session cookie",
+     "config": {
+      "url": "https://partner.example.com/api/v1/queue",
+      "authType": "Basic Auth"
+     },
+     "on_error": [
+      {
+       "id": "email-csrf-failure",
+       "node": "gmail.send-message",
+       "name": "Alert integration team when CSRF setup fails",
+       "config": {
+        "to": "integration-team@example.com",
+        "subject": "Partner CSRF setup failed",
+        "message": "The CSRF request failed or did not return a usable token/session. Open the failed CSRF step to view its response code and diagnostics."
+       }
+      }
+     ]
+    },
+    {
+     "id": "submit-queue-item",
+     "node": "http.api-request",
+     "name": "Submit each queue item",
+     "config": {
+      "authType": "Basic Auth",
+      "url": "https://partner.example.com/api/v1/queue",
+      "method": "POST",
+      "bodyMode": "Raw JSON",
+      "rawBody": "{{node:read-submission-queue/Sheet_Data}}",
+      "includeResponse": true,
+      "headers": [
+       [
+        "X-CSRF-Token",
+        "{{node:request-csrf/Csrf.Token}}"
+       ],
+       [
+        "Cookie",
+        "{{node:request-csrf/Csrf.Cookie}}"
+       ]
+      ]
+     },
+     "on_error": [
+      {
+       "id": "email-submission-failure",
+       "node": "gmail.send-message",
+       "name": "Alert integration team on failure",
+       "config": {
+        "to": "integration-team@example.com",
+        "subject": "Partner queue submission failed",
+        "message": "A queue item could not be submitted. Open the failed HTTP step to view its response code and diagnostics. Item: {{node:read-submission-queue/Sheet_Data.Id}}."
+       }
+      }
+     ]
+    },
+    {
+     "id": "log-successful-submission",
+     "node": "google-sheets.add-row",
+     "name": "Log successful submission",
+     "config": {
+      "sheetName": "Submission Log",
+      "values": [
+       [
+        "Queue Item ID",
+        "{{node:read-submission-queue/Sheet_Data.Id}}"
+       ],
+       [
+        "Status Code",
+        "{{node:submit-queue-item/Response.StatusCode}}"
+       ],
+       [
+        "Submitted At",
+        "{{node:read-submission-queue/Sheet_Data.CreatedAt}}"
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-8",
+  "title": "8. Survey Split, Tag, and Aggregate",
+  "prompt": "When a survey submission arrives on a webhook, split the ratings array into individual items with a Transform step, use a MUNTQ AI operation to tag each comment, then aggregate the items into the average rating per question, trim the result down to just the question text and average, and save one row per question to Google Sheets.",
+  "spec": {
+   "name": "Survey Split, Tag, and Aggregate",
+   "trigger": {
+    "id": "survey-webhook",
+    "node": "webhook.on-request",
+    "name": "Receive survey submission"
+   },
+   "steps": [
+    {
+     "id": "split-ratings",
+     "node": "transform.split-out",
+     "name": "Split rating entries",
+     "config": {
+      "field": "Body.ratings"
+     }
+    },
+    {
+     "id": "tag-survey-comment",
+     "node": "muntq.ai-operation",
+     "name": "Tag each survey comment with MUNTQ",
+     "config": {
+      "inputType": "Text",
+      "operation": "Extract (with AI)",
+      "sourceText": "{{node:split-ratings/comment}}",
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"tag\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"product\",\n        \"support\",\n        \"delivery\",\n        \"pricing\",\n        \"other\"\n      ]\n    }\n  },\n  \"required\": [\n    \"tag\"\n  ],\n  \"additionalProperties\": false\n}",
+      "instruction": "Choose one short tag that best describes the comment. Use only the allowed labels."
+     }
+    },
+    {
+     "id": "average-by-question",
+     "node": "code.run-code",
+     "name": "Calculate average rating per question",
+     "config": {
+      "jsCode": "const groups = new Map();\nfor (const item of $input.all()) {\n  const entry = item.json;\n  const question = String(entry.question ?? '').trim();\n  const rating = Number(entry.rating);\n  if (!question || !Number.isFinite(rating)) continue;\n  const current = groups.get(question) ?? { total: 0, count: 0 };\n  current.total += rating;\n  current.count += 1;\n  groups.set(question, current);\n}\nreturn [...groups.entries()].map(([Question, value]) => ({\n  json: { Question, AverageRating: Number((value.total / value.count).toFixed(2)) },\n}));"
+     }
+    },
+    {
+     "id": "save-question-averages",
+     "node": "google-sheets.add-row",
+     "name": "Save one average row per question",
+     "config": {
+      "sheetName": "Survey Averages",
+      "values": [
+       [
+        "Question",
+        "{{node:average-by-question/Question}}"
+       ],
+       [
+        "Average Rating",
+        "{{node:average-by-question/AverageRating}}"
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-9",
+  "title": "9. Quarterly Export Lifecycle",
+  "prompt": "At the end of each quarter, retrieve records from the completed-import tab in Google Sheets, convert the records into a CSV file, email the CSV file to the data owner, and then delete the entire temporary export spreadsheet file from Google Drive while keeping the source spreadsheet untouched.",
+  "spec": {
+   "name": "Quarterly Export Lifecycle",
+   "trigger": {
+    "id": "quarter-end",
+    "node": "schedule.every",
+    "name": "Run at quarter end",
+    "config": {
+     "pollMode": "Custom (Cron)",
+     "cron": "59 23 L 3,6,9,12 *"
+    }
+   },
+   "steps": [
+    {
+     "id": "create-temp-export",
+     "node": "google-sheets.create-spreadsheet",
+     "name": "Create temporary export workbook",
+     "config": {
+      "title": "Quarterly Export Temporary",
+      "firstSheetName": "Export Records"
+     }
+    },
+    {
+     "id": "read-completed-import",
+     "node": "google-sheets.get-data",
+     "name": "Read completed-import tab",
+     "config": {
+      "sheetName": "Completed Import",
+      "limit": "0"
+     }
+    },
+    {
+     "id": "export-router",
+     "node": "flow-control.router",
+     "name": "Export and stage temporary copy",
+     "routes": [
+      {
+       "label": "CSV",
+       "steps": [
+        {
+         "id": "flatten-export-rows",
+         "node": "code.run-code",
+         "name": "Flatten spreadsheet row data for CSV conversion",
+         "config": {
+          "jsCode": "return $input.all().map((item) => ({ json: item.json.Sheet_Data ?? item.json }));"
+         }
+        },
+        {
+         "id": "convert-csv",
+         "node": "transform.convert-to-file",
+         "name": "Convert completed-import rows to CSV",
+         "config": {
+          "fileName": "completed-import-quarterly"
+         }
+        },
+        {
+         "id": "email-quarterly-csv",
+         "node": "gmail.send-message",
+         "name": "Email CSV to data owner",
+         "config": {
+          "to": "data-owner@example.com",
+          "subject": "Quarterly completed-import export",
+          "message": "The quarterly CSV export is attached.",
+          "attachmentFields": "data"
+         }
+        }
+       ]
+      },
+      {
+       "label": "TemporaryCopy",
+       "steps": [
+        {
+         "id": "serialize-temp-record",
+         "node": "code.run-code",
+         "name": "Serialize each source row for temporary workbook",
+         "config": {
+          "jsCode": "return $input.all().map((item) => ({\n  json: { RecordJSON: JSON.stringify(item.json.Sheet_Data ?? item.json) },\n}));"
+         }
+        },
+        {
+         "id": "copy-temp-record",
+         "node": "google-sheets.add-row",
+         "name": "Copy row to temporary workbook",
+         "config": {
+          "spreadsheetId": "{{node:create-temp-export/Spreadsheet.Id}}",
+          "sheetName": "Export Records",
+          "headers": "No",
+          "values": [
+           [
+            "Record",
+            "{{node:serialize-temp-record/RecordJSON}}"
+           ]
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "export-join",
+     "node": "flow-control.join",
+     "name": "Wait for email and temporary copy"
+    },
+    {
+     "id": "collapse-cleanup-input",
+     "node": "code.run-code",
+     "name": "Collapse export results before cleanup",
+     "config": {
+      "jsCode": "return [{ json: { ReadyToDelete: true } }];"
+     }
+    },
+    {
+     "id": "delete-temp-export",
+     "node": "google-sheets.delete-spreadsheet",
+     "name": "Move temporary workbook to trash",
+     "config": {
+      "spreadsheetId": "{{node:create-temp-export/Spreadsheet.Id}}"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-11",
+  "title": "11. Price Floor Correction",
+  "prompt": "Every morning, retrieve product records from Google Sheets, filter to keep only products whose price is below the minimum advertised price, and update those rows to the corrected price using the existing row number. Email the category manager a list of the corrected products.",
+  "spec": {
+   "name": "Price Floor Correction",
+   "trigger": {
+    "id": "price-check-schedule",
+    "node": "schedule.every",
+    "name": "Run each morning",
+    "config": {
+     "pollMode": "Every Day",
+     "pollHour": "8"
+    }
+   },
+   "steps": [
+    {
+     "id": "read-products",
+     "node": "google-sheets.get-data",
+     "name": "Read product records",
+     "config": {
+      "sheetName": "Products",
+      "limit": "0"
+     }
+    },
+    {
+     "id": "select-under-floor-products",
+     "node": "code.run-code",
+     "name": "Select products below minimum advertised price",
+     "config": {
+      "jsCode": "return $input.all().filter((item) => {\n  const row = item.json.Sheet_Data ?? {};\n  const price = Number(row.Price);\n  const floor = Number(row.MinimumAdvertisedPrice ?? row['Minimum Advertised Price']);\n  return Number.isFinite(price) && Number.isFinite(floor) && price < floor;\n}).map((item) => {\n  const row = item.json.Sheet_Data ?? {};\n  const floor = Number(row.MinimumAdvertisedPrice ?? row['Minimum Advertised Price']);\n  return { ...item, json: { ...item.json, CorrectedPrice: floor, ProductName: row.Product ?? row.Name ?? '', PreviousPrice: row.Price } };\n});"
+     }
+    },
+    {
+     "id": "correction-router",
+     "node": "flow-control.router",
+     "name": "Update records and prepare manager report",
+     "routes": [
+      {
+       "label": "Update",
+       "steps": [
+        {
+         "id": "update-product-price",
+         "node": "google-sheets.update-row",
+         "name": "Update price using existing row number",
+         "config": {
+          "sheetName": "Products",
+          "rowNumber": "{{node:select-under-floor-products/Row_Number}}",
+          "values": [
+           [
+            "Price",
+            "{{node:select-under-floor-products/CorrectedPrice}}"
+           ],
+           [
+            "Correction Status",
+            "Corrected"
+           ]
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "label": "Report",
+       "steps": [
+        {
+         "id": "summarize-price-corrections",
+         "node": "code.run-code",
+         "name": "Build corrected product list",
+         "config": {
+          "jsCode": "const rows = $input.all().map((item) => item.json);\nreturn [{ json: { Count: rows.length, Products: rows.map((row) => `${row.ProductName}: ${row.PreviousPrice} -> ${row.CorrectedPrice}`).join('\\n') } }];"
+         }
+        },
+        {
+         "id": "email-category-manager",
+         "node": "gmail.send-message",
+         "name": "Email corrected products to category manager",
+         "config": {
+          "to": "category-manager@example.com",
+          "subject": "Products corrected to minimum advertised price",
+          "message": "{{node:summarize-price-corrections/Count}} product(s) corrected:\n\n{{node:summarize-price-corrections/Products}}"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-12",
+  "title": "12. Live HTTPS Status Feed Parsed by AI",
+  "prompt": "Every 30 minutes, fetch the latest incident updates from the live status page over HTTPS using an HTTP request, then use MUNTQ to parse the raw response text into structured fields — service name, severity, and affected region. Save each parsed incident as a row in Google Sheets, and if the severity is critical, email the on-call team immediately.",
+  "spec": {
+   "name": "Live HTTPS Status Feed Parsed by AI",
+   "trigger": {
+    "id": "status-schedule",
+    "node": "schedule.every",
+    "name": "Check status every 30 minutes",
+    "config": {
+     "pollMode": "Every X minutes",
+     "pollMinute": "30"
+    }
+   },
+   "steps": [
+    {
+     "id": "fetch-status",
+     "node": "http.api-request",
+     "name": "Fetch unresolved GitHub status incidents",
+     "config": {
+      "url": "https://www.githubstatus.com/api/v2/incidents/unresolved.json",
+      "includeResponse": true
+     }
+    },
+    {
+     "id": "parse-incidents",
+     "node": "muntq.ai-operation",
+     "name": "Parse service, severity, and region",
+     "config": {
+      "inputType": "Text",
+      "operation": "Extract (with AI)",
+      "sourceText": "{{node:fetch-status/Response.Body}}",
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"incidents\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"serviceName\": {\n            \"type\": \"string\"\n          },\n          \"severity\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"critical\",\n              \"major\",\n              \"minor\",\n              \"maintenance\",\n              \"unknown\"\n            ]\n          },\n          \"affectedRegion\": {\n            \"type\": \"string\"\n          },\n          \"summary\": {\n            \"type\": \"string\"\n          }\n        },\n        \"required\": [\n          \"serviceName\",\n          \"severity\",\n          \"affectedRegion\",\n          \"summary\"\n        ],\n        \"additionalProperties\": false\n      }\n    }\n  },\n  \"required\": [\n    \"incidents\"\n  ],\n  \"additionalProperties\": false\n}",
+      "instruction": "Parse the unresolved incidents in the response. Map impact to severity and name affected components or region. Return an empty incidents array when there are none."
+     }
+    },
+    {
+     "id": "split-incidents",
+     "node": "code.run-code",
+     "name": "Create one item per incident",
+     "config": {
+      "jsCode": "const incidents = $json.Intelligence?.Result?.incidents ?? [];\nreturn incidents.map((incident) => ({ json: incident }));"
+     }
+    },
+    {
+     "id": "log-status-incident",
+     "node": "google-sheets.add-row",
+     "name": "Save incident to Google Sheets",
+     "config": {
+      "sheetName": "Status Incidents",
+      "values": [
+       [
+        "Service Name",
+        "{{node:split-incidents/serviceName}}"
+       ],
+       [
+        "Severity",
+        "{{node:split-incidents/severity}}"
+       ],
+       [
+        "Affected Region",
+        "{{node:split-incidents/affectedRegion}}"
+       ],
+       [
+        "Summary",
+        "{{node:split-incidents/summary}}"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "critical-check",
+     "node": "flow-control.if",
+     "name": "Is the incident critical?",
+     "when": [
+      [
+       "{{node:split-incidents/severity}}",
+       "is equal to",
+       "critical"
+      ]
+     ],
+     "then": [
+      {
+       "id": "email-on-call",
+       "node": "gmail.send-message",
+       "name": "Notify on-call team immediately",
+       "config": {
+        "to": "on-call@example.com",
+        "subject": "Critical incident: {{node:split-incidents/serviceName}}",
+        "message": "Critical incident for {{node:split-incidents/serviceName}} in {{node:split-incidents/affectedRegion}}:\n{{node:split-incidents/summary}}"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-13",
+  "title": "13. MUNTQ-Drafted Support Responses",
+  "prompt": "Whenever a customer submits a support ticket through the form, extract the ticket text with MUNTQ, then use MUNTQ again to draft a suggested response and email the draft to the support agent for review. If the ticket is marked urgent, also add the row to the urgent-tickets sheet.",
+  "spec": {
+   "name": "MUNTQ-Drafted Support Responses",
+   "trigger": {
+    "id": "ticket-form",
+    "node": "form.on-submit",
+    "name": "Submit support ticket",
+    "config": {
+     "title": "Support ticket",
+     "path": "support-ticket",
+     "intro": "Tell us what happened and whether the issue is urgent.",
+     "fields": [
+      {
+       "label": "CustomerName",
+       "type": "Short text",
+       "required": true,
+       "options": []
+      },
+      {
+       "label": "CustomerEmail",
+       "type": "Email",
+       "required": true,
+       "options": []
+      },
+      {
+       "label": "TicketText",
+       "type": "Long text",
+       "required": true,
+       "options": []
+      },
+      {
+       "label": "Urgent",
+       "type": "Dropdown",
+       "required": true,
+       "options": [
+        "Yes",
+        "No"
+       ]
+      }
+     ],
+     "buttonLabel": "Submit ticket",
+     "message": "Your ticket has been sent to support."
+    }
+   },
+   "steps": [
+    {
+     "id": "extract-ticket",
+     "node": "muntq.ai-operation",
+     "name": "Extract ticket details",
+     "config": {
+      "inputType": "Text",
+      "operation": "Extract (with AI)",
+      "sourceText": "Customer: {{node:ticket-form/Form.CustomerName}}. Email: {{node:ticket-form/Form.CustomerEmail}}. Urgent: {{node:ticket-form/Form.Urgent}}. Ticket: {{node:ticket-form/Form.TicketText}}",
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"topic\": {\n      \"type\": \"string\"\n    },\n    \"summary\": {\n      \"type\": \"string\"\n    },\n    \"urgency\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"urgent\",\n        \"normal\"\n      ]\n    }\n  },\n  \"required\": [\n    \"topic\",\n    \"summary\",\n    \"urgency\"\n  ],\n  \"additionalProperties\": false\n}",
+      "instruction": "Extract the ticket topic and summary. Mark urgent only when the submitted urgency is Yes or the issue clearly describes an active outage or time-critical blocker."
+     }
+    },
+    {
+     "id": "draft-response",
+     "node": "muntq.ai-operation",
+     "name": "Draft a suggested response",
+     "config": {
+      "inputType": "Text",
+      "operation": "Rewrite (with AI)",
+      "sourceText": "{{node:ticket-form/Form.TicketText}}",
+      "style": "Write a concise, empathetic suggested response for a support agent to review. Do not promise refunds, policy exceptions, or unverified fixes."
+     }
+    },
+    {
+     "id": "ticket-router",
+     "node": "flow-control.router",
+     "name": "Email every draft and check urgent queue",
+     "routes": [
+      {
+       "label": "DraftEmail",
+       "steps": [
+        {
+         "id": "email-agent-draft",
+         "node": "gmail.send-message",
+         "name": "Email suggested response to support agent",
+         "config": {
+          "to": "support-agent@example.com",
+          "subject": "Suggested response for {{node:extract-ticket/Intelligence.Result.topic}}",
+          "message": "Ticket from {{node:ticket-form/Form.CustomerName}} ({{node:ticket-form/Form.CustomerEmail}})\n\nSummary: {{node:extract-ticket/Intelligence.Result.summary}}\n\nSuggested response for review:\n{{node:draft-response/Intelligence.Result}}"
+         }
+        }
+       ]
+      },
+      {
+       "label": "UrgentCheck",
+       "steps": [
+        {
+         "id": "urgent-check",
+         "node": "flow-control.if",
+         "name": "Is the submitted ticket urgent?",
+         "when": [
+          [
+           "{{node:ticket-form/Form.Urgent}}",
+           "is equal to",
+           "Yes"
+          ]
+         ],
+         "then": [
+          {
+           "id": "add-urgent-ticket",
+           "node": "google-sheets.add-row",
+           "name": "Add urgent ticket to urgent sheet",
+           "config": {
+            "sheetName": "Urgent Tickets",
+            "values": [
+             [
+              "Customer",
+              "{{node:ticket-form/Form.CustomerName}}"
+             ],
+             [
+              "Email",
+              "{{node:ticket-form/Form.CustomerEmail}}"
+             ],
+             [
+              "Topic",
+              "{{node:extract-ticket/Intelligence.Result.topic}}"
+             ],
+             [
+              "Summary",
+              "{{node:extract-ticket/Intelligence.Result.summary}}"
+             ],
+             [
+              "Ticket Text",
+              "{{node:ticket-form/Form.TicketText}}"
+             ]
+            ]
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-14",
+  "title": "14. MUNTQ Translation Digest",
+  "prompt": "At 8 AM every weekday, retrieve new product reviews from Google Sheets, use MUNTQ to translate any review that is not written in English, save the translated review as a new row in the translations sheet, and email a daily digest of the translations to the marketing team.",
+  "spec": {
+   "name": "MUNTQ Translation Digest",
+   "trigger": {
+    "id": "weekday-schedule",
+    "node": "schedule.every",
+    "name": "Run at 8 AM on weekdays",
+    "config": {
+     "pollMode": "Custom (Cron)",
+     "cron": "0 8 * * 1-5"
+    }
+   },
+   "steps": [
+    {
+     "id": "read-new-reviews",
+     "node": "google-sheets.get-data",
+     "name": "Read new product reviews",
+     "config": {
+      "sheetName": "New Reviews",
+      "limit": "0"
+     }
+    },
+    {
+     "id": "translate-review",
+     "node": "muntq.ai-operation",
+     "name": "Detect language and translate review",
+     "config": {
+      "inputType": "Text",
+      "operation": "Extract (with AI)",
+      "sourceText": "Product: {{node:read-new-reviews/Sheet_Data.Product}}\nReview: {{node:read-new-reviews/Sheet_Data.Review}}",
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"language\": {\n      \"type\": \"string\"\n    },\n    \"translation\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"language\",\n    \"translation\"\n  ],\n  \"additionalProperties\": false\n}",
+      "instruction": "Detect the review language. Return a faithful English translation. If the review is already English, return it unchanged."
+     }
+    },
+    {
+     "id": "translation-router",
+     "node": "flow-control.router",
+     "name": "Save translations and prepare digest",
+     "routes": [
+      {
+       "label": "SaveNonEnglish",
+       "steps": [
+        {
+         "id": "non-english-check",
+         "node": "flow-control.if",
+         "name": "Was the review not in English?",
+         "when": [
+          [
+           "{{node:translate-review/Intelligence.Result.language}}",
+           "does not contain",
+           "English"
+          ]
+         ],
+         "then": [
+          {
+           "id": "save-translation",
+           "node": "google-sheets.add-row",
+           "name": "Save non-English translation",
+           "config": {
+            "sheetName": "Translations",
+            "values": [
+             [
+              "ReviewId",
+              "{{node:read-new-reviews/Sheet_Data.ReviewId}}"
+             ],
+             [
+              "Product",
+              "{{node:read-new-reviews/Sheet_Data.Product}}"
+             ],
+             [
+              "Original Review",
+              "{{node:read-new-reviews/Sheet_Data.Review}}"
+             ],
+             [
+              "Language",
+              "{{node:translate-review/Intelligence.Result.language}}"
+             ],
+             [
+              "English Translation",
+              "{{node:translate-review/Intelligence.Result.translation}}"
+             ]
+            ]
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "label": "Digest",
+       "steps": [
+        {
+         "id": "build-translation-digest",
+         "node": "code.run-code",
+         "name": "Build one daily translation digest",
+         "config": {
+          "jsCode": "const rows = $input.all().map((item) => item.json);\nconst translated = rows.filter((row) => !String(row.Intelligence?.Result?.language ?? '').toLowerCase().includes('english'));\nif (translated.length === 0) return [];\nreturn [{ json: { Count: translated.length, Digest: translated.map((row) => `Product: ${row.Sheet_Data?.Product ?? ''}\\nLanguage: ${row.Intelligence?.Result?.language ?? ''}\\nTranslation: ${row.Intelligence?.Result?.translation ?? ''}`).join('\\n\\n---\\n\\n') } }];"
+         }
+        },
+        {
+         "id": "email-translation-digest",
+         "node": "gmail.send-message",
+         "name": "Email digest to marketing",
+         "config": {
+          "to": "marketing@example.com",
+          "subject": "Daily product review translations",
+          "message": "{{node:build-translation-digest/Count}} review(s) translated today:\n\n{{node:build-translation-digest/Digest}}"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-15",
+  "title": "15. Gmail Attachment Batch Classification",
+  "prompt": "Every morning, search Gmail for unread emails from the last 24 hours that have attachments, run a MUNTQ AI operation to classify each attachment, and for attachments that are spreadsheets, use a Transform step to read the spreadsheet rows. Save each classification as a row in Google Sheets and send a summary email to the document control team.",
+  "spec": {
+   "name": "Gmail Attachment Batch Classification",
+   "trigger": {
+    "id": "morning-schedule",
+    "node": "schedule.every",
+    "name": "Run each morning",
+    "config": {
+     "pollMode": "Every Day",
+     "pollHour": "8"
+    }
+   },
+   "steps": [
+    {
+     "id": "search-unread-mail",
+     "node": "gmail.get-email",
+     "name": "Find unread messages with attachments",
+     "config": {
+      "labels": "INBOX",
+      "search": "newer_than:1d has:attachment is:unread",
+      "readStatus": "Unread emails only",
+      "hasAttachment": true,
+      "downloadAttachments": true,
+      "returnAll": true,
+      "limit": "100"
+     }
+    },
+    {
+     "id": "fan-out-attachments",
+     "node": "code.run-code",
+     "name": "Create one item for every downloaded attachment",
+     "config": {
+      "jsCode": "const output = [];\nfor (const item of $input.all()) {\n  for (const [field, file] of Object.entries(item.binary ?? {})) {\n    output.push({\n      json: {\n        MessageId: item.json.Message?.Id ?? '',\n        Sender: item.json.Message?.From ?? '',\n        Subject: item.json.Message?.Subject ?? '',\n        AttachmentName: file.fileName ?? field,\n        OriginalBinaryField: field,\n      },\n      binary: { attachment_1: file },\n    });\n  }\n}\nreturn output;"
+     }
+    },
+    {
+     "id": "classify-attachment",
+     "node": "muntq.ai-operation",
+     "name": "Classify each attachment with MUNTQ",
+     "config": {
+      "inputType": "File / attachment",
+      "operation": "Extract (with AI)",
+      "attachmentKey": "attachment_1",
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"category\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"spreadsheet\",\n        \"pdf\",\n        \"image\",\n        \"document\",\n        \"other\"\n      ]\n    },\n    \"summary\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"category\",\n    \"summary\"\n  ],\n  \"additionalProperties\": false\n}",
+      "instruction": "Classify the attachment type. Use spreadsheet for CSV, XLS, or XLSX content. Give a brief summary without inventing fields not present."
+     }
+    },
+    {
+     "id": "classification-router",
+     "node": "flow-control.router",
+     "name": "Save classifications and prepare one email",
+     "routes": [
+      {
+       "label": "Log",
+       "steps": [
+        {
+         "id": "log-attachment-classification",
+         "node": "google-sheets.add-row",
+         "name": "Save each classification",
+         "config": {
+          "sheetName": "Attachment Classifications",
+          "values": [
+           [
+            "Message ID",
+            "{{node:fan-out-attachments/MessageId}}"
+           ],
+           [
+            "Sender",
+            "{{node:fan-out-attachments/Sender}}"
+           ],
+           [
+            "Subject",
+            "{{node:fan-out-attachments/Subject}}"
+           ],
+           [
+            "Attachment",
+            "{{node:fan-out-attachments/AttachmentName}}"
+           ],
+           [
+            "Classification",
+            "{{node:classify-attachment/Intelligence.Result.category}}"
+           ],
+           [
+            "Summary",
+            "{{node:classify-attachment/Intelligence.Result.summary}}"
+           ]
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "label": "Spreadsheet",
+       "steps": [
+        {
+         "id": "spreadsheet-check",
+         "node": "flow-control.if",
+         "name": "Is this attachment a spreadsheet?",
+         "when": [
+          [
+           "{{node:classify-attachment/Intelligence.Result.category}}",
+           "is equal to",
+           "spreadsheet"
+          ]
+         ],
+         "then": [
+          {
+           "id": "read-attached-spreadsheet",
+           "node": "transform.read-spreadsheet",
+           "name": "Read spreadsheet attachment rows",
+           "config": {
+            "binaryField": "attachment_1"
+           }
+          },
+          {
+           "id": "summarize-spreadsheet-attachment",
+           "node": "code.run-code",
+           "name": "Count spreadsheet rows",
+           "config": {
+            "jsCode": "return $input.all().map((item) => ({ ...item, json: { ...item.json, ParsedSpreadsheetRow: true } }));"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "label": "Digest",
+       "steps": [
+        {
+         "id": "build-classification-digest",
+         "node": "code.run-code",
+         "name": "Build a single daily classification summary",
+         "config": {
+          "jsCode": "const rows = $input.all().map((item) => item.json);\nreturn [{ json: { Count: rows.length, Summary: rows.map((row) => `${row.AttachmentName}: ${row.Intelligence?.Result?.category} — ${row.Intelligence?.Result?.summary}`).join('\\n') } }];"
+         }
+        },
+        {
+         "id": "email-document-control",
+         "node": "gmail.send-message",
+         "name": "Email classification summary",
+         "config": {
+          "to": "document-control@example.com",
+          "subject": "Morning attachment classification summary",
+          "message": "{{node:build-classification-digest/Count}} attachment(s) classified:\n\n{{node:build-classification-digest/Summary}}"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-17",
+  "title": "17. Webhook Retry with Wait",
+  "prompt": "Whenever a webhook receives a shipment notification, validate the payload with a Code node and post it to the carrier API with an HTTP request. If the API call fails, use a Wait node to pause for 10 minutes and retry once; if it fails again, email the logistics team. On success, update the shipment row in Google Sheets.",
+  "spec": {
+   "name": "Shipment notification with carrier retry",
+   "trigger": {
+    "id": "shipment-webhook",
+    "node": "webhook.on-request",
+    "name": "Shipment notification webhook"
+   },
+   "steps": [
+    {
+     "id": "validate-payload",
+     "node": "code.run-code",
+     "name": "Validate shipment payload",
+     "config": {
+      "jsCode": "const payload = $json.Body ?? $json;\nif (!payload || typeof payload !== 'object' || Array.isArray(payload)) {\n  throw new Error('Webhook payload must be a JSON object.');\n}\n\nconst required = ['shipmentId', 'status', 'carrier', 'trackingNumber', 'rowNumber'];\nconst missing = required.filter((key) => payload[key] === undefined || payload[key] === null || String(payload[key]).trim() === '');\nif (missing.length > 0) {\n  throw new Error(`Missing required shipment fields: ${missing.join(', ')}`);\n}\n\nconst rowNumber = Number(payload.rowNumber);\nif (!Number.isInteger(rowNumber) || rowNumber < 1) {\n  throw new Error('rowNumber must be a positive integer.');\n}\n\nreturn [{\n  json: {\n    shipmentId: String(payload.shipmentId).trim(),\n    status: String(payload.status).trim(),\n    carrier: String(payload.carrier).trim(),\n    trackingNumber: String(payload.trackingNumber).trim(),\n    rowNumber,\n    recipient: payload.recipient === undefined ? '' : String(payload.recipient).trim()\n  }\n}];"
+     }
+    },
+    {
+     "id": "carrier-request",
+     "node": "http.api-request",
+     "name": "Post shipment to carrier API",
+     "config": {
+      "url": "https://api.example.com/500",
+      "method": "POST",
+      "bodyRows": [
+       [
+        "shipmentId",
+        "{{node:validate-payload/shipmentId}}"
+       ],
+       [
+        "status",
+        "{{node:validate-payload/status}}"
+       ],
+       [
+        "carrier",
+        "{{node:validate-payload/carrier}}"
+       ],
+       [
+        "trackingNumber",
+        "{{node:validate-payload/trackingNumber}}"
+       ],
+       [
+        "recipient",
+        "{{node:validate-payload/recipient}}"
+       ]
+      ]
+     },
+     "on_error": [
+      {
+       "id": "retry-wait",
+       "node": "flow-control.wait",
+       "name": "Wait 10 minutes",
+       "config": {
+        "waitMinutes": "10"
+       }
+      },
+      {
+       "id": "carrier-retry",
+       "node": "http.api-request",
+       "name": "Retry carrier API",
+       "config": {
+        "url": "https://api.example.com/post",
+        "method": "POST",
+        "bodyRows": [
+         [
+          "shipmentId",
+          "{{node:validate-payload/shipmentId}}"
+         ],
+         [
+          "status",
+          "{{node:validate-payload/status}}"
+         ],
+         [
+          "carrier",
+          "{{node:validate-payload/carrier}}"
+         ],
+         [
+          "trackingNumber",
+          "{{node:validate-payload/trackingNumber}}"
+         ],
+         [
+          "recipient",
+          "{{node:validate-payload/recipient}}"
+         ]
+        ]
+       },
+       "on_error": [
+        {
+         "id": "email-logistics",
+         "node": "gmail.send-message",
+         "name": "Email logistics team",
+         "config": {
+          "to": "team@example.com",
+          "message": "The carrier API failed on both attempts.\n\nPlease investigate the shipment notification and the carrier API response.",
+          "subject": "Carrier API failed after retry"
+         }
+        }
+       ]
+      },
+      {
+       "id": "update-shipment-retry",
+       "node": "google-sheets.update-row",
+       "name": "Update shipment row after retry",
+       "config": {
+        "values": [
+         [
+          "Shipment ID",
+          "{{node:validate-payload/shipmentId}}"
+         ],
+         [
+          "Status",
+          "{{node:validate-payload/status}}"
+         ],
+         [
+          "Carrier",
+          "{{node:validate-payload/carrier}}"
+         ],
+         [
+          "Tracking Number",
+          "{{node:validate-payload/trackingNumber}}"
+         ],
+         [
+          "Recipient",
+          "{{node:validate-payload/recipient}}"
+         ]
+        ],
+        "rowNumber": "{{node:validate-payload/rowNumber}}",
+        "sheetName": "Sales"
+       }
+      }
+     ]
+    },
+    {
+     "id": "update-shipment-first",
+     "node": "google-sheets.update-row",
+     "name": "Update shipment row after first attempt",
+     "config": {
+      "values": [
+       [
+        "Shipment ID",
+        "{{node:validate-payload/shipmentId}}"
+       ],
+       [
+        "Status",
+        "{{node:validate-payload/status}}"
+       ],
+       [
+        "Carrier",
+        "{{node:validate-payload/carrier}}"
+       ],
+       [
+        "Tracking Number",
+        "{{node:validate-payload/trackingNumber}}"
+       ],
+       [
+        "Recipient",
+        "{{node:validate-payload/recipient}}"
+       ]
+      ],
+      "rowNumber": "{{node:validate-payload/rowNumber}}",
+      "sheetName": "Sales"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-18",
+  "title": "18. Lead Score Router with Merge",
+  "prompt": "When a lead form is submitted, use MUNTQ to score the lead from 0 to 100. Use a Router with three routes: score above 80 sends an email to sales and adds the lead to the hot-leads sheet, 50 to 80 adds the lead to the nurture sheet and sends a welcome email, below 50 only adds the lead to the cold-leads sheet. Merge the routes with a Join and finish with a Code node that logs the run summary.",
+  "spec": {
+   "name": "Lead score router with merge",
+   "trigger": {
+    "id": "lead-form",
+    "node": "form.on-submit",
+    "name": "Lead form",
+    "config": {
+     "path": "lead-score",
+     "intro": "Tell us about your needs and our team will follow up.",
+     "title": "Request a follow-up",
+     "fields": [
+      {
+       "type": "Short text",
+       "label": "Name",
+       "content": "",
+       "options": [],
+       "multiple": false,
+       "required": true,
+       "placeholder": "Jane Patel",
+       "defaultValue": "",
+       "presentation": "Menu"
+      },
+      {
+       "type": "Email",
+       "label": "Email",
+       "content": "",
+       "options": [],
+       "multiple": false,
+       "required": true,
+       "placeholder": "jane@example.com",
+       "defaultValue": "",
+       "presentation": "Menu"
+      },
+      {
+       "type": "Short text",
+       "label": "Company",
+       "content": "",
+       "options": [],
+       "multiple": false,
+       "required": false,
+       "placeholder": "Acme Ltd",
+       "defaultValue": "",
+       "presentation": "Menu"
+      },
+      {
+       "type": "Long text",
+       "label": "Lead_Details",
+       "content": "",
+       "options": [],
+       "multiple": false,
+       "required": true,
+       "placeholder": "What does the lead need?",
+       "defaultValue": "",
+       "presentation": "Menu"
+      }
+     ],
+     "message": "Thank you. A member of our team will follow up."
+    }
+   },
+   "steps": [
+    {
+     "id": "score-lead",
+     "node": "muntq.ai-operation",
+     "name": "Score lead with MUNTQ",
+     "config": {
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"score\": { \"type\": \"number\", \"minimum\": 0, \"maximum\": 100 },\n    \"reason\": { \"type\": \"string\" }\n  },\n  \"required\": [\"score\", \"reason\"]\n}",
+      "inputType": "Text",
+      "operation": "Extract (with AI)",
+      "sourceText": "Name: {{node:lead-form/Form.Name}}\nEmail: {{node:lead-form/Form.Email}}\nCompany: {{node:lead-form/Form.Company}}\nLead details: {{node:lead-form/Form.Lead_Details}}",
+      "instruction": "Score this lead from 0 to 100. Use 80 to 100 for a strong buying intent, clear budget, urgency, and decision-maker details. Use 50 to 79 for moderate interest or incomplete buying signals. Use 0 to 49 for weak interest or vague details. Return the numeric score and a short reason."
+     }
+    },
+    {
+     "id": "lead-router",
+     "node": "flow-control.router",
+     "name": "Route by lead score",
+     "routes": [
+      {
+       "label": "Hot leads",
+       "when": [
+        [
+         "{{node:score-lead/Intelligence.Result.score}}",
+         "is greater than",
+         "80"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "hot-email",
+         "node": "gmail.send-message",
+         "name": "Email sales about hot lead",
+         "config": {
+          "to": "team@example.com",
+          "message": "A new hot lead submitted the form.\n\nName: {{node:lead-form/Form.Name}}\nEmail: {{node:lead-form/Form.Email}}\nCompany: {{node:lead-form/Form.Company}}\nScore: {{node:score-lead/Intelligence.Result.score}}\nReason: {{node:score-lead/Intelligence.Result.reason}}\nDetails: {{node:lead-form/Form.Lead_Details}}",
+          "subject": "Hot lead: {{node:lead-form/Form.Name}}"
+         }
+        },
+        {
+         "id": "hot-sheet",
+         "node": "google-sheets.add-row",
+         "name": "Add to hot-leads sheet",
+         "config": {
+          "values": [
+           [
+            "Name",
+            "{{node:lead-form/Form.Name}}"
+           ],
+           [
+            "Email",
+            "{{node:lead-form/Form.Email}}"
+           ],
+           [
+            "Company",
+            "{{node:lead-form/Form.Company}}"
+           ],
+           [
+            "Score",
+            "{{node:score-lead/Intelligence.Result.score}}"
+           ],
+           [
+            "Reason",
+            "{{node:score-lead/Intelligence.Result.reason}}"
+           ],
+           [
+            "Details",
+            "{{node:lead-form/Form.Lead_Details}}"
+           ]
+          ],
+          "sheetName": "Sales"
+         }
+        }
+       ]
+      },
+      {
+       "label": "Nurture",
+       "when": [
+        [
+         "{{node:score-lead/Intelligence.Result.score}}",
+         "is greater than or equal to",
+         "50"
+        ],
+        [
+         "{{node:score-lead/Intelligence.Result.score}}",
+         "is less than or equal to",
+         "80"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "nurture-sheet",
+         "node": "google-sheets.add-row",
+         "name": "Add to nurture sheet",
+         "config": {
+          "values": [
+           [
+            "Name",
+            "{{node:lead-form/Form.Name}}"
+           ],
+           [
+            "Email",
+            "{{node:lead-form/Form.Email}}"
+           ],
+           [
+            "Company",
+            "{{node:lead-form/Form.Company}}"
+           ],
+           [
+            "Score",
+            "{{node:score-lead/Intelligence.Result.score}}"
+           ],
+           [
+            "Reason",
+            "{{node:score-lead/Intelligence.Result.reason}}"
+           ],
+           [
+            "Details",
+            "{{node:lead-form/Form.Lead_Details}}"
+           ]
+          ],
+          "sheetName": "Sales"
+         }
+        },
+        {
+         "id": "welcome-email",
+         "node": "gmail.send-message",
+         "name": "Send welcome email",
+         "config": {
+          "to": "{{node:lead-form/Form.Email}}",
+          "message": "Hi {{node:lead-form/Form.Name}},\n\nThank you for your interest. A member of our team will be in touch soon.\n\nBest,\nThe team",
+          "subject": "Welcome from our team"
+         }
+        }
+       ]
+      },
+      {
+       "label": "Cold leads",
+       "when": [
+        [
+         "{{node:score-lead/Intelligence.Result.score}}",
+         "is less than",
+         "50"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "cold-sheet",
+         "node": "google-sheets.add-row",
+         "name": "Add to cold-leads sheet",
+         "config": {
+          "values": [
+           [
+            "Name",
+            "{{node:lead-form/Form.Name}}"
+           ],
+           [
+            "Email",
+            "{{node:lead-form/Form.Email}}"
+           ],
+           [
+            "Company",
+            "{{node:lead-form/Form.Company}}"
+           ],
+           [
+            "Score",
+            "{{node:score-lead/Intelligence.Result.score}}"
+           ],
+           [
+            "Reason",
+            "{{node:score-lead/Intelligence.Result.reason}}"
+           ],
+           [
+            "Details",
+            "{{node:lead-form/Form.Lead_Details}}"
+           ]
+          ],
+          "sheetName": "Sales"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "merge-routes",
+     "node": "flow-control.join",
+     "name": "Join routed branches"
+    },
+    {
+     "id": "log-summary",
+     "node": "code.run-code",
+     "name": "Log run summary",
+     "config": {
+      "jsCode": "const items = $input.all();\nconst scores = items.map((item) => item.json.Intelligence?.Result?.score).filter((score) => typeof score === 'number');\nconsole.log(`Lead routing summary: ${items.length} item(s), scores: ${scores.join(', ') || 'none'}`);\nreturn items;"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-19",
+  "title": "19. Sunday CRM Field Cleanup",
+  "prompt": "Every Sunday at midnight, retrieve customer records from Google Sheets, use a Transform step to mask the email addresses and trim the name fields, update the cleaned values back into the same rows using the row number, and email the data steward a count of the cleaned records.",
+  "spec": {
+   "name": "Sunday CRM field cleanup",
+   "trigger": {
+    "id": "sunday-midnight",
+    "node": "schedule.every",
+    "name": "Every Sunday at midnight",
+    "config": {
+     "pollHour": "0",
+     "pollMode": "Every Week",
+     "pollWeekday": "Sunday"
+    }
+   },
+   "steps": [
+    {
+     "id": "get-customers",
+     "node": "google-sheets.get-data",
+     "name": "Get customer records",
+     "config": {
+      "sheetName": "Customers"
+     }
+    },
+    {
+     "id": "transform-customers",
+     "node": "code.run-code",
+     "name": "Transform customer fields",
+     "config": {
+      "jsCode": "function maskEmail(value) {\n  const email = String(value ?? '').trim();\n  const at = email.indexOf('@');\n  if (at <= 0) return '***';\n  const local = email.slice(0, at);\n  const domain = email.slice(at + 1);\n  const visible = local.slice(0, 2);\n  return `${visible}${'*'.repeat(Math.max(1, local.length - visible.length))}@${domain}`;\n}\n\nreturn $input.all().map((item) => {\n  const source = item.json.Sheet_Data ?? item.json;\n  const firstName = String(source['First Name'] ?? '').trim();\n  const lastName = String(source['Last Name'] ?? '').trim();\n  const email = maskEmail(source.Email);\n\n  return {\n    json: {\n      ...item.json,\n      Sheet_Data: {\n        ...source,\n        First_Name: firstName,\n        Last_Name: lastName,\n        Email: email\n      }\n    }\n  };\n});"
+     }
+    },
+    {
+     "id": "update-customers",
+     "node": "google-sheets.update-row",
+     "name": "Update cleaned customer rows",
+     "config": {
+      "values": [
+       [
+        "First Name",
+        "{{node:transform-customers/Sheet_Data.First_Name}}"
+       ],
+       [
+        "Last Name",
+        "{{node:transform-customers/Sheet_Data.Last_Name}}"
+       ],
+       [
+        "Email",
+        "{{node:transform-customers/Sheet_Data.Email}}"
+       ]
+      ],
+      "sheetName": "Customers"
+     }
+    },
+    {
+     "id": "count-cleaned",
+     "node": "code.run-code",
+     "name": "Count cleaned records",
+     "config": {
+      "jsCode": "const items = $input.all();\nconst cleanedCount = items.length;\nconsole.log(`Cleaned ${cleanedCount} customer record(s).`);\nreturn [{ json: { CleanedCount: cleanedCount } }];"
+     }
+    },
+    {
+     "id": "email-data-steward",
+     "node": "gmail.send-message",
+     "name": "Email data steward",
+     "config": {
+      "to": "team@example.com",
+      "message": "The Sunday CRM cleanup completed.\n\nCleaned records: {{node:count-cleaned/CleanedCount}}",
+      "subject": "Sunday CRM cleanup complete"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-20",
+  "title": "20. Support SLA Composite",
+  "prompt": "Whenever a customer submits a support case through the form, extract the case ID, severity, and description with MUNTQ. If severity is critical, send it for approval as an emergency fix, wait for the approval, then notify the on-call engineer by email; otherwise skip the approval. Join both paths, run a Code node to compute the SLA countdown, add the case with its countdown to Google Sheets, and finish the workflow.",
+  "spec": {
+   "name": "Support SLA composite",
+   "trigger": {
+    "id": "support-form",
+    "node": "form.on-submit",
+    "name": "Support case form",
+    "config": {
+     "path": "support-case",
+     "intro": "Describe the problem so the support team can respond.",
+     "title": "Submit a support case",
+     "fields": [
+      {
+       "type": "Short text",
+       "label": "Case_ID",
+       "content": "",
+       "options": [],
+       "multiple": false,
+       "required": true,
+       "placeholder": "CASE-1001",
+       "defaultValue": "",
+       "presentation": "Menu"
+      },
+      {
+       "type": "Choice",
+       "label": "Severity",
+       "content": "",
+       "options": [
+        "Critical",
+        "High",
+        "Medium",
+        "Low"
+       ],
+       "multiple": false,
+       "required": true,
+       "placeholder": "",
+       "defaultValue": "",
+       "presentation": "Menu"
+      },
+      {
+       "type": "Long text",
+       "label": "Description",
+       "content": "",
+       "options": [],
+       "multiple": false,
+       "required": true,
+       "placeholder": "Describe the issue and its impact.",
+       "defaultValue": "",
+       "presentation": "Menu"
+      }
+     ],
+     "message": "Your support case has been submitted.",
+     "buttonLabel": "Submit case"
+    }
+   },
+   "steps": [
+    {
+     "id": "extract-case",
+     "node": "muntq.ai-operation",
+     "name": "Extract support case",
+     "config": {
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"case_id\": { \"type\": \"string\" },\n    \"severity\": { \"type\": \"string\" },\n    \"description\": { \"type\": \"string\" }\n  },\n  \"required\": [\"case_id\", \"severity\", \"description\"]\n}",
+      "inputType": "Text",
+      "operation": "Extract (with AI)",
+      "sourceText": "Case ID: {{node:support-form/Form.Case_ID}}\nSeverity: {{node:support-form/Form.Severity}}\nDescription: {{node:support-form/Form.Description}}",
+      "instruction": "Extract the support case ID, severity, and description. Normalize severity to Critical, High, Medium, or Low."
+     }
+    },
+    {
+     "id": "critical-if",
+     "node": "flow-control.if",
+     "name": "Is the case critical?",
+     "when": [
+      [
+       "{{node:extract-case/Intelligence.Result.severity}}",
+       "is equal to",
+       "Critical"
+      ]
+     ],
+     "then": [
+      {
+       "id": "emergency-approval",
+       "node": "flow-control.approval",
+       "name": "Emergency fix approval",
+       "config": {
+        "notifyEmail": "team@example.com",
+        "approvalFields": "Case ID = Intelligence.Result.case_id\nSeverity = Intelligence.Result.severity\nDescription = Intelligence.Result.description",
+        "approvalMessage": "Approve the emergency fix for this critical support case."
+       }
+      },
+      {
+       "id": "notify-on-call",
+       "node": "gmail.send-message",
+       "name": "Notify on-call engineer",
+       "config": {
+        "to": "team@example.com",
+        "message": "An emergency fix was approved.\n\nCase ID: {{node:extract-case/Intelligence.Result.case_id}}\nSeverity: {{node:extract-case/Intelligence.Result.severity}}\nDescription: {{node:extract-case/Intelligence.Result.description}}",
+        "subject": "Emergency fix approved: {{node:extract-case/Intelligence.Result.case_id}}"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "non-critical-pass",
+       "node": "code.run-code",
+       "name": "Skip approval",
+       "config": {
+        "jsCode": "return $input.all();"
+       }
+      }
+     ]
+    },
+    {
+     "id": "join-paths",
+     "node": "flow-control.join",
+     "name": "Join support paths"
+    },
+    {
+     "id": "sla-countdown",
+     "node": "code.run-code",
+     "name": "Compute SLA countdown",
+     "config": {
+      "jsCode": "const hoursBySeverity = { Critical: 1, High: 4, Medium: 8, Low: 24 };\nconst now = Date.now();\n\nreturn $input.all().map((item) => {\n  const result = item.json.Intelligence?.Result ?? {};\n  const severity = String(result.severity ?? 'Low');\n  const hours = hoursBySeverity[severity] ?? 24;\n  const deadline = new Date(now + hours * 60 * 60 * 1000);\n  const remainingMs = deadline.getTime() - Date.now();\n  const remainingMinutes = Math.max(0, Math.ceil(remainingMs / 60000));\n\n  return {\n    json: {\n      ...item.json,\n      SLA: {\n        Severity: severity,\n        Deadline: deadline.toISOString(),\n        RemainingMinutes: remainingMinutes,\n        Countdown: `${Math.floor(remainingMinutes / 60)}h ${remainingMinutes % 60}m`\n      }\n    }\n  };\n});"
+     }
+    },
+    {
+     "id": "add-support-case",
+     "node": "google-sheets.add-row",
+     "name": "Add case to support sheet",
+     "config": {
+      "values": [
+       [
+        "Case ID",
+        "{{node:extract-case/Intelligence.Result.case_id}}"
+       ],
+       [
+        "Severity",
+        "{{node:extract-case/Intelligence.Result.severity}}"
+       ],
+       [
+        "Description",
+        "{{node:extract-case/Intelligence.Result.description}}"
+       ],
+       [
+        "SLA Deadline",
+        "{{node:sla-countdown/SLA.Deadline}}"
+       ],
+       [
+        "SLA Countdown",
+        "{{node:sla-countdown/SLA.Countdown}}"
+       ],
+       [
+        "Remaining Minutes",
+        "{{node:sla-countdown/SLA.RemainingMinutes}}"
+       ]
+      ],
+      "sheetName": "Support Cases"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-21",
+  "title": "21 — File · Extract (If after the AI step)",
+  "prompt": "When a supplier emails a PDF purchase order, use Muntq AI to extract the PO number, supplier name, line items and total from the attachment. Add orders with a total above 5,000 as rows in Google Sheets, and route anything below that to a reviewer as a new Outlook email instead.",
+  "spec": {
+   "name": "File - Extract with If",
+   "trigger": {
+    "id": "po-mail",
+    "node": "outlook.message-received",
+    "name": "Purchase order email",
+    "config": {
+     "subject": "purchase order",
+     "pollMode": "Every Minute",
+     "hasAttachment": true,
+     "downloadAttachments": true
+    }
+   },
+   "steps": [
+    {
+     "id": "extract-po",
+     "node": "muntq.ai-operation",
+     "name": "Extract purchase order",
+     "config": {
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"po_number\": { \"type\": \"string\" },\n    \"supplier_name\": { \"type\": \"string\" },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"description\": { \"type\": \"string\" },\n          \"quantity\": { \"type\": \"number\" },\n          \"unit_price\": { \"type\": \"number\" }\n        },\n        \"required\": [\"description\", \"quantity\", \"unit_price\"]\n      }\n    },\n    \"total\": { \"type\": \"number\" }\n  },\n  \"required\": [\"po_number\", \"supplier_name\", \"line_items\", \"total\"]\n}",
+      "inputType": "File / attachment",
+      "operation": "Extract (with AI)",
+      "instruction": "Extract the purchase-order number, supplier name, line items with description, quantity and unit price, and the total. Use null for missing values."
+     }
+    },
+    {
+     "id": "large-po-if",
+     "node": "flow-control.if",
+     "name": "Is total above 5,000?",
+     "when": [
+      [
+       "{{node:extract-po/Intelligence.Result.total}}",
+       "is greater than",
+       "5000"
+      ]
+     ],
+     "then": [
+      {
+       "id": "large-po-sheet",
+       "node": "google-sheets.add-row",
+       "name": "Add large PO to sheet",
+       "config": {
+        "values": [
+         [
+          "PO Number",
+          "{{node:extract-po/Intelligence.Result.po_number}}"
+         ],
+         [
+          "Supplier",
+          "{{node:extract-po/Intelligence.Result.supplier_name}}"
+         ],
+         [
+          "Line Items",
+          "{{node:extract-po/Intelligence.Result.line_items}}"
+         ],
+         [
+          "Total",
+          "{{node:extract-po/Intelligence.Result.total}}"
+         ]
+        ],
+        "sheetName": "Purchase Orders"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "review-po",
+       "node": "outlook.send-message",
+       "name": "Email PO reviewer",
+       "config": {
+        "to": "team@example.com",
+        "message": "A purchase order needs review because its total is at or below 5,000.<br><br>PO number: {{node:extract-po/Intelligence.Result.po_number}}<br>Supplier: {{node:extract-po/Intelligence.Result.supplier_name}}<br>Total: {{node:extract-po/Intelligence.Result.total}}<br>Line items: {{node:extract-po/Intelligence.Result.line_items}}",
+        "subject": "Review purchase order {{node:extract-po/Intelligence.Result.po_number}}"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-22",
+  "title": "22 — File · Classify (Router, two routes)",
+  "prompt": "When a PDF attachment arrives in the Outlook inbox, have Muntq AI work out whether it is an invoice, a purchase order or a receipt. Send invoices to the accounts-payable sheet and purchase orders to the procurement sheet, and if the confidence is low, email the label to the account manager for a second look.",
+  "spec": {
+   "name": "File - Classify with Router",
+   "trigger": {
+    "id": "pdf-mail",
+    "node": "outlook.message-received",
+    "name": "PDF attachment email",
+    "config": {
+     "pollMode": "Every Minute",
+     "hasAttachment": true,
+     "downloadAttachments": true
+    }
+   },
+   "steps": [
+    {
+     "id": "classify-file",
+     "node": "muntq.ai-operation",
+     "name": "Classify PDF",
+     "config": {
+      "inputType": "File / attachment",
+      "operation": "Classify file (with AI)"
+     }
+    },
+    {
+     "id": "low-confidence-if",
+     "node": "flow-control.if",
+     "name": "Needs review?",
+     "when": [
+      [
+       "{{node:classify-file/Intelligence.Result.confidence}}",
+       "is less than",
+       "0.8"
+      ],
+      [
+       "{{node:classify-file/Intelligence.Result.label}}",
+       "is equal to",
+       "receipt"
+      ]
+     ],
+     "match": "any",
+     "then": [
+      {
+       "id": "review-label",
+       "node": "outlook.send-message",
+       "name": "Email account manager",
+       "config": {
+        "to": "team@example.com",
+        "message": "A PDF classification needs a second look.<br><br>Label: {{node:classify-file/Intelligence.Result.label}}<br>Confidence: {{node:classify-file/Intelligence.Result.confidence}}<br>Reason: {{node:classify-file/Intelligence.Result.reason}}",
+        "subject": "Review low-confidence PDF label"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "document-router",
+       "node": "flow-control.router",
+       "name": "Route by document label",
+       "routes": [
+        {
+         "label": "Invoice",
+         "when": [
+          [
+           "{{node:classify-file/Intelligence.Result.label}}",
+           "is equal to",
+           "Invoice"
+          ]
+         ],
+         "steps": [
+          {
+           "id": "invoice-sheet",
+           "node": "google-sheets.add-row",
+           "name": "Add invoice to AP sheet",
+           "config": {
+            "values": [
+             [
+              "Label",
+              "{{node:classify-file/Intelligence.Result.label}}"
+             ],
+             [
+              "Confidence",
+              "{{node:classify-file/Intelligence.Result.confidence}}"
+             ],
+             [
+              "Reason",
+              "{{node:classify-file/Intelligence.Result.reason}}"
+             ],
+             [
+              "File Name",
+              "{{node:classify-file/Intelligence.FileName}}"
+             ]
+            ],
+            "sheetName": "accounts-payable"
+           }
+          }
+         ]
+        },
+        {
+         "label": "Purchase order",
+         "when": [
+          [
+           "{{node:classify-file/Intelligence.Result.label}}",
+           "is equal to",
+           "Purchase Order"
+          ]
+         ],
+         "steps": [
+          {
+           "id": "purchase-order-sheet",
+           "node": "google-sheets.add-row",
+           "name": "Add PO to procurement sheet",
+           "config": {
+            "values": [
+             [
+              "Label",
+              "{{node:classify-file/Intelligence.Result.label}}"
+             ],
+             [
+              "Confidence",
+              "{{node:classify-file/Intelligence.Result.confidence}}"
+             ],
+             [
+              "Reason",
+              "{{node:classify-file/Intelligence.Result.reason}}"
+             ],
+             [
+              "File Name",
+              "{{node:classify-file/Intelligence.FileName}}"
+             ]
+            ],
+            "sheetName": "procurement"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-23",
+  "title": "23 — File · Summarize (Wait for approval before sending)",
+  "prompt": "When a contract PDF arrives by Outlook email, ask Muntq AI for a short summary of the contract, pause until a manager opens the approval link, and once approved send the summary to the legal team with Outlook — reject it and nothing is sent.",
+  "spec": {
+   "name": "File - Summarize with Approval",
+   "trigger": {
+    "id": "contract-mail",
+    "node": "outlook.message-received",
+    "name": "Contract PDF email",
+    "config": {
+     "subject": "contract",
+     "pollMode": "Every Minute",
+     "hasAttachment": true,
+     "downloadAttachments": true
+    }
+   },
+   "steps": [
+    {
+     "id": "summarize-contract",
+     "node": "muntq.ai-operation",
+     "name": "Summarize contract",
+     "config": {
+      "inputType": "File / attachment",
+      "operation": "Summarize (with AI)"
+     }
+    },
+    {
+     "id": "manager-approval",
+     "node": "flow-control.approval",
+     "name": "Manager approval",
+     "config": {
+      "notifyEmail": "team@example.com",
+      "approvalFields": "Summary = Intelligence.Result",
+      "approvalMessage": "Approve sending this contract summary to the legal team."
+     }
+    },
+    {
+     "id": "approved-if",
+     "node": "flow-control.if",
+     "name": "Was summary approved?",
+     "when": [
+      [
+       "{{node:manager-approval/Approval.Decision}}",
+       "is equal to",
+       "approved"
+      ]
+     ],
+     "then": [
+      {
+       "id": "legal-email",
+       "node": "outlook.send-message",
+       "name": "Send summary to legal",
+       "config": {
+        "to": "team@example.com",
+        "message": "The contract summary was approved.<br><br>{{node:summarize-contract/Intelligence.Result}}",
+        "subject": "Approved contract summary"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-24",
+  "title": "24 — Text · Extract (Split Out the line items)",
+  "prompt": "When a Gmail message arrives, take the body of the email and use Muntq AI to extract the order details — customer name, delivery date and the line items as a list. Split the line items out so each item becomes its own row in Google Sheets, carrying the customer name along with it.",
+  "spec": {
+   "name": "Text - Extract and split order lines",
+   "trigger": {
+    "id": "gmail-order",
+    "node": "gmail.message-received",
+    "name": "Order email",
+    "config": {
+     "subject": "purchase order",
+     "pollMode": "Every Minute"
+    }
+   },
+   "steps": [
+    {
+     "id": "gmail-get-email-2lcp3a",
+     "node": "gmail.get-email",
+     "name": "gmail.get-email",
+     "config": {
+      "target": "By ID",
+      "messageId": "{{node:gmail-order/Message.Id}}"
+     }
+    },
+    {
+     "id": "extract-order",
+     "node": "muntq.ai-operation",
+     "name": "Extract order details",
+     "config": {
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"customer_name\": { \"type\": \"string\" },\n    \"delivery_date\": { \"type\": \"string\" },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"product\": { \"type\": \"string\" },\n          \"quantity\": { \"type\": \"number\" },\n          \"unit_price\": { \"type\": \"number\" }\n        },\n        \"required\": [\"product\", \"quantity\", \"unit_price\"]\n      }\n    }\n  },\n  \"required\": [\"customer_name\", \"delivery_date\", \"line_items\"]\n}",
+      "inputType": "Text",
+      "operation": "Extract (with AI)",
+      "sourceText": "{{node:gmail-get-email-2lcp3a/Message.Body}}",
+      "instruction": "Extract the customer name, delivery date and every line item with product, quantity and unit price."
+     }
+    },
+    {
+     "id": "split-lines",
+     "node": "transform.split-out",
+     "name": "Split order line items",
+     "config": {
+      "field": "Intelligence.Result.line_items"
+     }
+    },
+    {
+     "id": "order-lines-sheet",
+     "node": "google-sheets.add-row",
+     "name": "Add order line to sheet",
+     "config": {
+      "values": [
+       [
+        "Customer",
+        "{{node:split-lines/Intelligence.Result.customer_name}}"
+       ],
+       [
+        "Delivery Date",
+        "{{node:split-lines/Intelligence.Result.delivery_date}}"
+       ],
+       [
+        "Product",
+        "{{node:split-lines/product}}"
+       ],
+       [
+        "Quantity",
+        "{{node:split-lines/quantity}}"
+       ],
+       [
+        "Unit Price",
+        "{{node:split-lines/unit_price}}"
+       ]
+      ],
+      "sheetName": "Order Lines"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-25",
+  "title": "25 — Text · Classify (Filter, only one label continues)",
+  "prompt": "When a webhook receives a customer message, have Muntq AI label it as a complaint, a compliment or a question with its confidence. Let only the complaints through to the support inbox as an Outlook email, and drop the rest so they never reach a human.",
+  "spec": {
+   "name": "Text - Classify complaints only",
+   "trigger": {
+    "id": "customer-webhook",
+    "node": "webhook.on-request",
+    "name": "Customer message webhook"
+   },
+   "steps": [
+    {
+     "id": "classify-message",
+     "node": "muntq.ai-operation",
+     "name": "Classify customer message",
+     "config": {
+      "inputType": "Text",
+      "operation": "Classify text (with AI)",
+      "sourceText": "{{node:customer-webhook/Body.message}}",
+      "instruction": "Classify the text as complaint, compliment, or question. Return one label, confidence from 0 to 1, and a short reason."
+     }
+    },
+    {
+     "id": "complaints-only",
+     "node": "flow-control.filter",
+     "name": "Keep complaints only",
+     "when": [
+      [
+       "{{node:classify-message/Intelligence.Result.label}}",
+       "is equal to",
+       "complaint"
+      ]
+     ]
+    },
+    {
+     "id": "support-email",
+     "node": "outlook.send-message",
+     "name": "Email support inbox",
+     "config": {
+      "to": "team@example.com",
+      "message": "A customer complaint was received.<br><br>Message: {{node:customer-webhook/Body.message}}<br>Confidence: {{node:classify-message/Intelligence.Result.confidence}}<br>Reason: {{node:classify-message/Intelligence.Result.reason}}",
+      "subject": "Customer complaint"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-26",
+  "title": "26 — Text · Summarize (Reply in-thread + log)",
+  "prompt": "Every morning at 9 am, fetch the newest unread email, have Muntq AI summarize its body in three sentences, email the summary back to the sender, and also append the date and the summary text as a row in a running digest sheet.",
+  "spec": {
+   "name": "Text - Summarize Gmail digest",
+   "trigger": {
+    "id": "daily-nine",
+    "node": "schedule.every",
+    "name": "Every morning at 9",
+    "config": {
+     "pollHour": "0",
+     "pollMode": "Every Day",
+     "pollMinute": "1"
+    }
+   },
+   "steps": [
+    {
+     "id": "fetch-email",
+     "node": "gmail.get-email",
+     "name": "Fetch newest unread email",
+     "config": {
+      "limit": "1",
+      "readStatus": "Unread emails only"
+     }
+    },
+    {
+     "id": "summarize-email",
+     "node": "muntq.ai-operation",
+     "name": "Summarize email",
+     "config": {
+      "style": "Summarize the text in exactly three sentences. Preserve important facts and names.",
+      "inputType": "Text",
+      "operation": "Rewrite (with AI)",
+      "sourceText": "{{node:fetch-email/Message.Body}}"
+     }
+    },
+    {
+     "id": "reply-email",
+     "node": "gmail.send-message",
+     "name": "Send summary email",
+     "config": {
+      "to": "{{node:fetch-email/Message.From}}",
+      "message": "{{node:summarize-email/Intelligence.Result}}",
+      "subject": "Re: {{node:fetch-email/Message.Subject}}"
+     }
+    },
+    {
+     "id": "digest-sheet",
+     "node": "google-sheets.add-row",
+     "name": "Append digest row",
+     "config": {
+      "values": [
+       [
+        "Date",
+        "{{node:daily-nine/Schedule.RunAt}}"
+       ],
+       [
+        "Summary",
+        "{{node:summarize-email/Intelligence.Result}}"
+       ]
+      ],
+      "sheetName": "Digest"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-27",
+  "title": "27 — Image · Extract (Condition on a missing field)",
+  "prompt": "When a photo of a business card is posted to a webhook, use Muntq AI to extract the name, job title, phone number and email address. Store complete cards straight in Google Sheets, but if any field comes back empty, write the row with a NEEDS FOLLOW-UP flag instead so someone can fill the gaps.",
+  "spec": {
+   "name": "Image - Extract business card",
+   "trigger": {
+    "id": "card-webhook",
+    "node": "webhook.on-request",
+    "name": "Business card image webhook",
+    "config": {
+     "acceptFiles": true
+    }
+   },
+   "steps": [
+    {
+     "id": "extract-card",
+     "node": "muntq.ai-operation",
+     "name": "Extract business card",
+     "config": {
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"name\": { \"type\": \"string\" },\n    \"job_title\": { \"type\": \"string\" },\n    \"phone_number\": { \"type\": \"string\" },\n    \"email_address\": { \"type\": \"string\" }\n  },\n  \"required\": [\"name\", \"job_title\", \"phone_number\", \"email_address\"]\n}",
+      "inputType": "Image",
+      "operation": "Extract (with AI)",
+      "instruction": "Extract name, job title, phone number and email address. Return an empty string for any field that is not visible.",
+      "attachmentKey": "Image"
+     }
+    },
+    {
+     "id": "missing-field-if",
+     "node": "flow-control.if",
+     "name": "Any field missing?",
+     "when": [
+      [
+       "{{node:extract-card/Intelligence.Result.name}}",
+       "is empty",
+       ""
+      ],
+      [
+       "{{node:extract-card/Intelligence.Result.job_title}}",
+       "is empty",
+       ""
+      ],
+      [
+       "{{node:extract-card/Intelligence.Result.phone_number}}",
+       "is empty",
+       ""
+      ],
+      [
+       "{{node:extract-card/Intelligence.Result.email_address}}",
+       "is empty",
+       ""
+      ]
+     ],
+     "match": "any",
+     "then": [
+      {
+       "id": "follow-up-sheet",
+       "node": "google-sheets.add-row",
+       "name": "Add incomplete card",
+       "config": {
+        "values": [
+         [
+          "Name",
+          "{{node:extract-card/Intelligence.Result.name}}"
+         ],
+         [
+          "Job Title",
+          "{{node:extract-card/Intelligence.Result.job_title}}"
+         ],
+         [
+          "Phone",
+          "{{node:extract-card/Intelligence.Result.phone_number}}"
+         ],
+         [
+          "Email",
+          "{{node:extract-card/Intelligence.Result.email_address}}"
+         ],
+         [
+          "Status",
+          "NEEDS FOLLOW-UP"
+         ]
+        ],
+        "sheetName": "Business Cards"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "complete-sheet",
+       "node": "google-sheets.add-row",
+       "name": "Add complete card",
+       "config": {
+        "values": [
+         [
+          "Name",
+          "{{node:extract-card/Intelligence.Result.name}}"
+         ],
+         [
+          "Job Title",
+          "{{node:extract-card/Intelligence.Result.job_title}}"
+         ],
+         [
+          "Phone",
+          "{{node:extract-card/Intelligence.Result.phone_number}}"
+         ],
+         [
+          "Email",
+          "{{node:extract-card/Intelligence.Result.email_address}}"
+         ],
+         [
+          "Status",
+          "COMPLETE"
+         ]
+        ],
+        "sheetName": "Business Cards"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-28",
+  "title": "28 — Image · Classify (Router by label)",
+  "prompt": "When an image arrives in Gmail, have Muntq AI decide whether it is a receipt, a product photo or a screenshot with a confidence score. File receipts into the expense sheet and product photos into the catalogue sheet, and ignore screenshots entirely rather than storing them.",
+  "spec": {
+   "name": "Image - Classify with Router",
+   "trigger": {
+    "id": "gmail-image",
+    "node": "gmail.message-received",
+    "name": "Image email",
+    "config": {
+     "subject": "expense huh",
+     "pollMode": "Every Minute",
+     "hasAttachment": true,
+     "downloadAttachments": true
+    }
+   },
+   "steps": [
+    {
+     "id": "classify-image",
+     "node": "muntq.ai-operation",
+     "name": "Classify image",
+     "config": {
+      "inputType": "File / attachment",
+      "operation": "Classify file (with AI)"
+     }
+    },
+    {
+     "id": "image-router",
+     "node": "flow-control.router",
+     "name": "Route image label",
+     "routes": [
+      {
+       "label": "Receipt",
+       "when": [
+        [
+         "{{node:classify-image/Intelligence.Result.label}}",
+         "is equal to",
+         "receipt"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "expense-sheet",
+         "node": "google-sheets.add-row",
+         "name": "Add receipt to expense sheet",
+         "config": {
+          "values": [
+           [
+            "Label",
+            "{{node:classify-image/Intelligence.Result.label}}"
+           ],
+           [
+            "Confidence",
+            "{{node:classify-image/Intelligence.Result.confidence}}"
+           ],
+           [
+            "Reason",
+            "{{node:classify-image/Intelligence.Result.reason}}"
+           ],
+           [
+            "File Name",
+            "{{node:classify-image/Intelligence.FileName}}"
+           ]
+          ],
+          "sheetName": "Expenses"
+         }
+        }
+       ]
+      },
+      {
+       "label": "Product photo",
+       "when": [
+        [
+         "{{node:classify-image/Intelligence.Result.label}}",
+         "is equal to",
+         "product_photo"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "catalogue-sheet",
+         "node": "google-sheets.add-row",
+         "name": "Add product photo to catalogue",
+         "config": {
+          "values": [
+           [
+            "Label",
+            "{{node:classify-image/Intelligence.Result.label}}"
+           ],
+           [
+            "Confidence",
+            "{{node:classify-image/Intelligence.Result.confidence}}"
+           ],
+           [
+            "Reason",
+            "{{node:classify-image/Intelligence.Result.reason}}"
+           ],
+           [
+            "File Name",
+            "{{node:classify-image/Intelligence.FileName}}"
+           ]
+          ],
+          "sheetName": "Catalogue"
+         }
+        }
+       ]
+      },
+      {
+       "label": "Screenshot",
+       "when": [
+        [
+         "{{node:classify-image/Intelligence.Result.label}}",
+         "is equal to",
+         "screenshot"
+        ]
+       ],
+       "steps": []
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "more-29",
+  "title": "29 — Image · Summarize (Condition on the description)",
+  "prompt": "When an equipment inspection photo is posted to a webhook, ask Muntq AI to describe what the image shows in a short paragraph. If the description mentions damage or a fault, alert maintenance with a new Outlook email and log it in the issues sheet; otherwise just append the description to the inspection log.",
+  "spec": {
+   "name": "Image - Analyze inspection",
+   "trigger": {
+    "id": "inspection-webhook",
+    "node": "webhook.on-request",
+    "name": "Inspection image webhook",
+    "config": {
+     "acceptFiles": true
+    }
+   },
+   "steps": [
+    {
+     "id": "describe-image",
+     "node": "muntq.ai-operation",
+     "name": "Describe equipment photo",
+     "config": {
+      "inputType": "Image",
+      "operation": "Analyze (with AI)",
+      "instruction": "Describe the equipment shown in a short paragraph. Mention visible damage, faults, leaks, cracks, overheating, or other safety concerns."
+     }
+    },
+    {
+     "id": "damage-if",
+     "node": "flow-control.if",
+     "name": "Mentions damage or fault?",
+     "when": [
+      [
+       "{{node:describe-image/Intelligence.Result}}",
+       "contains",
+       "damage"
+      ],
+      [
+       "{{node:describe-image/Intelligence.Result}}",
+       "contains",
+       "fault"
+      ]
+     ],
+     "match": "any",
+     "then": [
+      {
+       "id": "maintenance-email",
+       "node": "outlook.send-message",
+       "name": "Alert maintenance",
+       "config": {
+        "to": "team@example.com",
+        "message": "The inspection image mentions damage or a fault.<br><br>{{node:describe-image/Intelligence.Result}}",
+        "subject": "Equipment inspection issue"
+       }
+      },
+      {
+       "id": "issues-sheet",
+       "node": "google-sheets.add-row",
+       "name": "Log issue",
+       "config": {
+        "values": [
+         [
+          "Description",
+          "{{node:describe-image/Intelligence.Result}}"
+         ],
+         [
+          "Status",
+          "ISSUE"
+         ]
+        ],
+        "sheetName": "Issues"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "inspection-log-sheet",
+       "node": "google-sheets.add-row",
+       "name": "Append inspection log",
+       "config": {
+        "values": [
+         [
+          "Description",
+          "{{node:describe-image/Intelligence.Result}}"
+         ],
+         [
+          "Status",
+          "NORMAL"
+         ]
+        ],
+        "sheetName": "Inspection Log"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "diverse-1",
+  "title": "1. Invoice Processing from Outlook",
+  "prompt": "Whenever a new email arrives in Outlook with a PDF attachment, use MUNTQ to classify the document as an CV/Resume, Purchase Order, or Other. If it is a purchase order, extract the PO number, vendor name, and date using MUNTQ. POST the data in to SAP and also save the extracted information as a new row in Google Sheets. If it is a CV/Resume, extract the candidate details like contact, experience and education. Save this data as a new row in Google sheets. Ignore other document types.",
+  "spec": {
+   "name": "Outlook PDF triage — PO to SAP and Sheets, CV to Sheets",
+   "trigger": {
+    "id": "mail",
+    "node": "outlook.message-received",
+    "name": "New email with a PDF attachment",
+    "config": {
+     "pollMode": "Every Minute",
+     "hasAttachment": true,
+     "downloadAttachments": true
+    }
+   },
+   "steps": [
+    {
+     "id": "classify",
+     "node": "muntq.ai-operation",
+     "name": "Classify the PDF",
+     "config": {
+      "labels": "CV, Purchase Order, Other",
+      "inputType": "File / attachment",
+      "operation": "Classify file (with AI)",
+      "instruction": "Classify the attached PDF as CV (a CV or resume), Purchase Order, or Other. Use Other if you are not sure.",
+      "attachmentKey": "attachment_1"
+     }
+    },
+    {
+     "id": "is-po",
+     "node": "flow-control.if",
+     "name": "Is it a purchase order?",
+     "when": [
+      [
+       "{{node:classify/Intelligence.Result.label}}",
+       "is equal to",
+       "Purchase Order"
+      ]
+     ],
+     "then": [
+      {
+       "id": "extract-po",
+       "node": "muntq.ai-operation",
+       "name": "Extract PO details",
+       "config": {
+        "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"po_number\": {\n      \"type\": \"string\"\n    },\n    \"vendor_name\": {\n      \"type\": \"string\"\n    },\n    \"po_date\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"po_number\",\n    \"vendor_name\",\n    \"po_date\"\n  ]\n}",
+        "inputType": "File / attachment",
+        "operation": "Extract (with AI)",
+        "instruction": "Extract the PO number, vendor name and PO date from the attached purchase order. Do not guess a value that is not on the document.",
+        "attachmentKey": "attachment_1"
+       }
+      },
+      {
+       "id": "sap-po",
+       "node": "sap.create-record",
+       "name": "Post the PO to SAP",
+       "config": {
+        "record": "{\n  \"PurchaseOrder\": \"{{node:extract-po/Intelligence.Result.po_number}}\",\n  \"Supplier\": \"{{node:extract-po/Intelligence.Result.vendor_name}}\",\n  \"PurchaseOrderDate\": \"{{node:extract-po/Intelligence.Result.po_date}}\"\n}",
+        "servicePath": "/sap/opu/odata/sap/REPLACE_WITH_PO_SERVICE/PurchaseOrderSet"
+       }
+      },
+      {
+       "id": "row-po",
+       "node": "transform.edit-fields",
+       "name": "Prepare the PO row",
+       "config": {
+        "assignments": [
+         [
+          "Document Type",
+          "Purchase Order"
+         ],
+         [
+          "PO Number",
+          "{{node:extract-po/Intelligence.Result.po_number}}"
+         ],
+         [
+          "Vendor",
+          "{{node:extract-po/Intelligence.Result.vendor_name}}"
+         ],
+         [
+          "PO Date",
+          "{{node:extract-po/Intelligence.Result.po_date}}"
+         ]
+        ]
+       }
+      },
+      {
+       "id": "add-po",
+       "node": "google-sheets.add-row",
+       "name": "Save PO in Google Sheets",
+       "config": {
+        "sheetName": "PurchaseOrders"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "is-cv",
+       "node": "flow-control.if",
+       "name": "Is it a CV?",
+       "when": [
+        [
+         "{{node:classify/Intelligence.Result.label}}",
+         "is equal to",
+         "CV"
+        ]
+       ],
+       "then": [
+        {
+         "id": "extract-cv",
+         "node": "muntq.ai-operation",
+         "name": "Extract candidate details",
+         "config": {
+          "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"name\": {\n      \"type\": \"string\"\n    },\n    \"email\": {\n      \"type\": \"string\"\n    },\n    \"phone\": {\n      \"type\": \"string\"\n    },\n    \"experience\": {\n      \"type\": \"string\"\n    },\n    \"education\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"name\"\n  ]\n}",
+          "inputType": "File / attachment",
+          "operation": "Extract (with AI)",
+          "instruction": "Extract the candidate's name, email, phone, a short summary of work experience, and education from the attached CV. Leave a field empty if it is not on the document.",
+          "attachmentKey": "attachment_1"
+         }
+        },
+        {
+         "id": "row-cv",
+         "node": "transform.edit-fields",
+         "name": "Prepare the candidate row",
+         "config": {
+          "assignments": [
+           [
+            "Name",
+            "{{node:extract-cv/Intelligence.Result.name}}"
+           ],
+           [
+            "Email",
+            "{{node:extract-cv/Intelligence.Result.email}}"
+           ],
+           [
+            "Phone",
+            "{{node:extract-cv/Intelligence.Result.phone}}"
+           ],
+           [
+            "Experience",
+            "{{node:extract-cv/Intelligence.Result.experience}}"
+           ],
+           [
+            "Education",
+            "{{node:extract-cv/Intelligence.Result.education}}"
+           ]
+          ]
+         }
+        },
+        {
+         "id": "add-cv",
+         "node": "google-sheets.add-row",
+         "name": "Save candidate in Google Sheets",
+         "config": {
+          "sheetName": "Candidates"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "diverse-2",
+  "title": "2. Daily Sales Target Report",
+  "prompt": "Every weekday at 8 AM, retrieve the latest sales records from Google Sheets. Use a Code node to calculate the total sales amount. If the total is greater than 100,000, send the sales manager an email saying the target was achieved. Otherwise, send an email reporting the actual sales amount and shortfall.",
+  "spec": {
+   "name": "Daily sales target report",
+   "trigger": {
+    "id": "daily",
+    "node": "schedule.every",
+    "name": "Every day at 8 AM",
+    "config": {
+     "pollHour": "8",
+     "pollMode": "Every Day"
+    }
+   },
+   "steps": [
+    {
+     "id": "sales",
+     "node": "google-sheets.get-data",
+     "name": "Get sales records",
+     "config": {
+      "sheetName": "Sales"
+     }
+    },
+    {
+     "id": "sum",
+     "node": "code.run-code",
+     "name": "Total the sales",
+     "config": {
+      "jsCode": "// Weekdays only (Mon-Fri). Weekend runs stop here.\nconst day = new Date().getUTCDay();\nif (day === 0 || day === 6) return [];\n\nconst target = 100000;\nlet total = 0;\nfor (const row of $input.all()) {\n  const j = row.json || {};\n  const key = Object.keys(j).find((k) => /amount|sales|total/i.test(k));\n  if (key === undefined) continue;\n  const v = Number(String(j[key]).replace(/[^0-9.\\-]/g, ''));\n  if (!Number.isNaN(v)) total += v;\n}\n\nreturn [{\n  json: {\n    TotalSales: total,\n    Target: target,\n    Achieved: total > target ? 'yes' : 'no',\n    Shortfall: Math.max(target - total, 0)\n  }\n}];"
+     }
+    },
+    {
+     "id": "gate",
+     "node": "flow-control.if",
+     "name": "Is the total above 100,000?",
+     "when": [
+      [
+       "{{node:sum/Achieved}}",
+       "is equal to",
+       "yes"
+      ]
+     ],
+     "then": [
+      {
+       "id": "mail-ok",
+       "node": "gmail.send-message",
+       "name": "Email: target achieved",
+       "config": {
+        "to": "team@example.com",
+        "message": "Today's total sales are {{node:sum/TotalSales}}, which is above the target of {{node:sum/Target}}.",
+        "subject": "Daily sales target achieved"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "mail-short",
+       "node": "gmail.send-message",
+       "name": "Email: shortfall",
+       "config": {
+        "to": "team@example.com",
+        "message": "Today's total sales are {{node:sum/TotalSales}} against a target of {{node:sum/Target}}. The shortfall is {{node:sum/Shortfall}}.",
+        "subject": "Daily sales target not reached"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "diverse-3",
+  "title": "3. Employee Leave Approval",
+  "prompt": "Whenever someone submits a leave request through the platform's form, collect their name, email, department, leave dates, and reason. Send the request for approval using the approval feature. If approved, add the request to Google Sheets and notify the employee. If rejected, send the employee a rejection notification.",
+  "spec": {
+   "name": "Employee leave approval",
+   "trigger": {
+    "id": "form",
+    "node": "form.on-submit",
+    "name": "Leave request",
+    "config": {
+     "title": "Request leave",
+     "path": "leave-request",
+     "intro": "Enter dates as YYYY-MM-DD.",
+     "buttonLabel": "Submit request",
+     "message": "Your leave request was submitted for approval.",
+     "fields": [
+      {
+       "label": "Name",
+       "type": "Short text",
+       "required": true,
+       "options": []
+      },
+      {
+       "label": "Email",
+       "type": "Email",
+       "required": true,
+       "options": []
+      },
+      {
+       "label": "Department",
+       "type": "Short text",
+       "required": true,
+       "options": []
+      },
+      {
+       "label": "LeaveFrom",
+       "type": "Short text",
+       "required": true,
+       "options": []
+      },
+      {
+       "label": "LeaveTo",
+       "type": "Short text",
+       "required": true,
+       "options": []
+      },
+      {
+       "label": "Reason",
+       "type": "Long text",
+       "required": true,
+       "options": []
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "id": "approve",
+     "node": "flow-control.approval",
+     "name": "Wait for manager approval",
+     "config": {
+      "notifyEmail": "manager@example.com",
+      "approvalScope": "Each item",
+      "approvalFields": "Employee = Form.Name\nDepartment = Form.Department\nFrom = Form.LeaveFrom\nTo = Form.LeaveTo\nReason = Form.Reason",
+      "approvalMessage": "Review this leave request."
+     }
+    },
+    {
+     "id": "gate",
+     "node": "flow-control.if",
+     "name": "Was it approved?",
+     "when": [
+      [
+       "{{node:approve/Approval.Decision}}",
+       "is equal to",
+       "approved"
+      ]
+     ],
+     "then": [
+      {
+       "id": "row",
+       "node": "transform.edit-fields",
+       "name": "Prepare the leave row",
+       "config": {
+        "assignments": [
+         [
+          "Name",
+          "{{node:form/Form.Name}}"
+         ],
+         [
+          "Email",
+          "{{node:form/Form.Email}}"
+         ],
+         [
+          "Department",
+          "{{node:form/Form.Department}}"
+         ],
+         [
+          "Leave From",
+          "{{node:form/Form.LeaveFrom}}"
+         ],
+         [
+          "Leave To",
+          "{{node:form/Form.LeaveTo}}"
+         ],
+         [
+          "Reason",
+          "{{node:form/Form.Reason}}"
+         ],
+         [
+          "Status",
+          "Approved"
+         ]
+        ]
+       }
+      },
+      {
+       "id": "add",
+       "node": "google-sheets.add-row",
+       "name": "Add to Google Sheets",
+       "config": {
+        "sheetName": "Leaves"
+       }
+      },
+      {
+       "id": "mail-ok",
+       "node": "gmail.send-message",
+       "name": "Notify employee: approved",
+       "config": {
+        "to": "{{node:form/Form.Email}}",
+        "message": "Hi {{node:form/Form.Name}}, your leave from {{node:form/Form.LeaveFrom}} to {{node:form/Form.LeaveTo}} was approved.",
+        "subject": "Your leave request was approved"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "mail-no",
+       "node": "gmail.send-message",
+       "name": "Notify employee: rejected",
+       "config": {
+        "to": "{{node:form/Form.Email}}",
+        "message": "Hi {{node:form/Form.Name}}, your leave request from {{node:form/Form.LeaveFrom}} to {{node:form/Form.LeaveTo}} was not approved. Please speak to your manager if you have questions.",
+        "subject": "Your leave request was not approved"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "diverse-4",
+  "title": "4. Webhook Order Processing",
+  "prompt": "Whenever a new order is received through a webhook, calculate the order total using a Code node. Send the order details to an external order API using an HTTP request. If the order is submitted successfully, send a confirmation email to the customer. Otherwise, notify the operations team.",
+  "spec": {
+   "name": "Webhook order processing",
+   "trigger": {
+    "id": "hook",
+    "node": "webhook.on-request",
+    "name": "New order received"
+   },
+   "steps": [
+    {
+     "id": "total",
+     "node": "code.run-code",
+     "name": "Calculate the order total",
+     "config": {
+      "jsCode": "// Expects { orderId, customerName, customerEmail, items: [{ price, quantity }] }\nconst first = $input.all()[0];\nconst raw = (first && first.json) || {};\nconst o = raw.Body || raw.body || raw;\nconst items = Array.isArray(o.items) ? o.items : [];\nconst total = items.reduce((sum, i) => sum + Number(i.price || 0) * Number(i.quantity || i.qty || 1), 0);\n\nreturn [{\n  json: {\n    OrderId: o.orderId || o.order_id || o.id || '',\n    CustomerName: o.customerName || o.customer || '',\n    CustomerEmail: o.customerEmail || o.email || '',\n    OrderTotal: Math.round(total * 100) / 100\n  }\n}];"
+     }
+    },
+    {
+     "id": "submit",
+     "node": "http.api-request",
+     "name": "Send the order to the order API",
+     "config": {
+      "url": "https://example.com/api/orders",
+      "method": "POST",
+      "rawBody": "{\n  \"orderId\": \"{{node:total/OrderId}}\",\n  \"customerEmail\": \"{{node:total/CustomerEmail}}\",\n  \"total\": \"{{node:total/OrderTotal}}\"\n}",
+      "bodyMode": "Raw JSON"
+     }
+    },
+    {
+     "id": "ok",
+     "node": "flow-control.if",
+     "name": "Was the order accepted?",
+     "when": [
+      [
+       "{{node:submit/StatusCode}}",
+       "is equal to",
+       "200"
+      ]
+     ],
+     "then": [
+      {
+       "id": "mail-cust",
+       "node": "gmail.send-message",
+       "name": "Confirm to the customer",
+       "config": {
+        "to": "{{node:total/CustomerEmail}}",
+        "message": "Hi {{node:total/CustomerName}}, we received your order {{node:total/OrderId}} (total {{node:total/OrderTotal}}). Thank you.",
+        "subject": "Order {{node:total/OrderId}} confirmed"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "mail-ops",
+       "node": "gmail.send-message",
+       "name": "Notify operations",
+       "config": {
+        "to": "operations@example.com",
+        "message": "The order API did not accept order {{node:total/OrderId}} for {{node:total/CustomerEmail}}. Please check and resubmit.",
+        "subject": "Order {{node:total/OrderId}} failed to submit"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "diverse-5",
+  "title": "5. Support Email Classification",
+  "prompt": "Whenever a new email arrives in Outlook, use MUNTQ to classify it as Technical, Billing, or General Inquiry. If it is technical, send a notification to the technical team. If it is billing-related, notify the finance team. For general inquiries, reply to the customer confirming receipt.",
+  "spec": {
+   "name": "Support email classification",
+   "trigger": {
+    "id": "mail",
+    "node": "outlook.message-received",
+    "name": "New support email",
+    "config": {
+     "pollMode": "Every Minute"
+    }
+   },
+   "steps": [
+    {
+     "id": "classify",
+     "node": "muntq.ai-operation",
+     "name": "Classify the email",
+     "config": {
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"category\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"Technical\",\n        \"Billing\",\n        \"General Inquiry\"\n      ]\n    }\n  },\n  \"required\": [\n    \"category\"\n  ]\n}",
+      "inputType": "Text",
+      "operation": "Extract (with AI)",
+      "sourceText": "Subject: {{node:mail/Message.subject}}. Message: {{node:mail/Message.bodyPreview}}",
+      "instruction": "Classify the customer email. Use Technical for product faults, errors or access problems; Billing for invoices, payments or refunds; otherwise General Inquiry."
+     }
+    },
+    {
+     "id": "is-tech",
+     "node": "flow-control.if",
+     "name": "Is it technical?",
+     "when": [
+      [
+       "{{node:classify/Intelligence.Result.category}}",
+       "is equal to",
+       "Technical"
+      ]
+     ],
+     "then": [
+      {
+       "id": "tech",
+       "node": "gmail.send-message",
+       "name": "Notify the technical team",
+       "config": {
+        "to": "team@example.com",
+        "message": "From: {{node:mail/Message.from}}. Subject: {{node:mail/Message.subject}}. Message: {{node:mail/Message.bodyPreview}}",
+        "subject": "Technical support email"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "is-bill",
+       "node": "flow-control.if",
+       "name": "Is it billing?",
+       "when": [
+        [
+         "{{node:classify/Intelligence.Result.category}}",
+         "is equal to",
+         "Billing"
+        ]
+       ],
+       "then": [
+        {
+         "id": "fin",
+         "node": "gmail.send-message",
+         "name": "Notify the finance team",
+         "config": {
+          "to": "team@example.com",
+          "message": "From: {{node:mail/Message.from}}. Subject: {{node:mail/Message.subject}}. Message: {{node:mail/Message.bodyPreview}}",
+          "subject": "Billing support email"
+         }
+        }
+       ],
+       "else": [
+        {
+         "id": "reply",
+         "node": "outlook.reply-email",
+         "name": "Reply: we received your message",
+         "config": {
+          "body": "Thanks for your message. We have received it and will follow up shortly.",
+          "messageId": "{{node:mail/Message.id}}"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "diverse-6",
+  "title": "6. Monthly Support Report",
+  "prompt": "At the end of each month, retrieve completed support records from Google Sheets. Use a Code node to calculate the total number of cases and average resolution time. Create a new Google spreadsheet, add the calculated results, and email the report to the support manager.",
+  "spec": {
+   "name": "Monthly Support Report",
+   "trigger": {
+    "id": "month-close-trigger",
+    "node": "schedule.every",
+    "name": "Run at month end",
+    "config": {
+     "pollMode": "Custom (Cron)",
+     "cron": "59 23 L * *"
+    }
+   },
+   "steps": [
+    {
+     "id": "read-completed-support",
+     "node": "google-sheets.get-data",
+     "name": "Read completed support cases",
+     "config": {
+      "sheetName": "Completed Support",
+      "limit": "0"
+     }
+    },
+    {
+     "id": "calculate-monthly-report",
+     "node": "code.run-code",
+     "name": "Count cases and average resolution time",
+     "config": {
+      "jsCode": "const month = new Date().toISOString().slice(0, 7);\nconst completed = [];\nlet totalHours = 0;\n\nfor (const item of $input.all()) {\n  const row = item.json.Sheet_Data;\n  if (!row || typeof row !== 'object') throw new Error('Expected each row under Sheet_Data.');\n  const completedAt = new Date(String(row.CompletedAt ?? ''));\n  if (!Number.isFinite(completedAt.getTime())) throw new Error('CompletedAt must contain a valid ISO date/time.');\n  if (completedAt.toISOString().slice(0, 7) !== month) continue;\n\n  const hours = Number(String(row.ResolutionHours ?? '').replace(/,/g, ''));\n  if (!Number.isFinite(hours)) throw new Error('ResolutionHours must be numeric for every completed case.');\n  completed.push(item);\n  totalHours += hours;\n}\n\nreturn [{\n  json: {\n    Month: month,\n    TotalCases: completed.length,\n    AverageResolutionHours: completed.length === 0 ? 0 : Number((totalHours / completed.length).toFixed(2))\n  }\n}];"
+     }
+    },
+    {
+     "id": "create-monthly-report",
+     "node": "google-sheets.create-spreadsheet",
+     "name": "Create monthly report spreadsheet",
+     "config": {
+      "title": "Monthly Support Report {{node:calculate-monthly-report/Month}}",
+      "firstSheetName": "Monthly Summary"
+     }
+    },
+    {
+     "id": "write-monthly-report",
+     "node": "google-sheets.add-row",
+     "name": "Write report summary",
+     "config": {
+      "spreadsheetId": "{{node:create-monthly-report/Spreadsheet.Id}}",
+      "sheetName": "Monthly Summary",
+      "values": [
+       [
+        "Month",
+        "{{node:calculate-monthly-report/Month}}"
+       ],
+       [
+        "Total Cases",
+        "{{node:calculate-monthly-report/TotalCases}}"
+       ],
+       [
+        "Average Resolution Hours",
+        "{{node:calculate-monthly-report/AverageResolutionHours}}"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "email-monthly-report",
+     "node": "gmail.send-message",
+     "name": "Email the report to the support manager",
+     "config": {
+      "subject": "Monthly support report: {{node:calculate-monthly-report/Month}}",
+      "message": "Monthly support report for {{node:calculate-monthly-report/Month}}\nCompleted cases: {{node:calculate-monthly-report/TotalCases}}\nAverage resolution time: {{node:calculate-monthly-report/AverageResolutionHours}} hours\n\nOpen the spreadsheet: {{node:create-monthly-report/Spreadsheet.Url}}"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "diverse-7",
+  "title": "7. Low Inventory Report",
+  "prompt": "Every morning, retrieve inventory records from an external API. Use pagination to retrieve all available records. Find products with a quantity below 10, convert the results into a CSV file, and email the file to the purchasing team.",
+  "spec": {
+   "name": "Low Inventory Report",
+   "trigger": {
+    "id": "morning-trigger",
+    "node": "schedule.every",
+    "name": "Check inventory every morning",
+    "config": {
+     "pollMode": "Every Day",
+     "pollHour": "8"
+    }
+   },
+   "steps": [
+    {
+     "id": "fetch-inventory",
+     "node": "http.api-request",
+     "name": "Fetch all inventory pages",
+     "config": {
+      "url": "https://api.example.com/api/v1/demo/inventory/products",
+      "pagination": "Follow next link",
+      "maxPages": "50"
+     }
+    },
+    {
+     "id": "filter-low-inventory",
+     "node": "code.run-code",
+     "name": "Keep products below 10 units",
+     "config": {
+      "jsCode": "const lowStock = [];\n\nfor (const item of $input.all()) {\n  const record = item.json;\n  const quantity = Number(String(record.Quantity ?? '').replace(/,/g, ''));\n  if (!Number.isFinite(quantity)) throw new Error('Every inventory record must have a numeric Quantity.');\n  if (quantity < 10) {\n    lowStock.push({\n      json: {\n        SKU: String(record.SKU ?? ''),\n        Product: String(record.Product ?? ''),\n        Quantity: quantity\n      }\n    });\n  }\n}\n\nif (lowStock.length === 0 && $input.all().length > 0) {\n  return [{ json: { SKU: '', Product: 'No low-stock products found', Quantity: '' } }];\n}\nreturn lowStock;"
+     }
+    },
+    {
+     "id": "make-inventory-csv",
+     "node": "transform.convert-to-file",
+     "name": "Create low inventory CSV",
+     "config": {
+      "fileName": "low-inventory",
+      "columns": [
+       [
+        "SKU",
+        "SKU"
+       ],
+       [
+        "Product",
+        "Product"
+       ],
+       [
+        "Quantity",
+        "Quantity"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "email-inventory-csv",
+     "node": "gmail.send-message",
+     "name": "Email CSV to purchasing",
+     "config": {
+      "subject": "Daily low inventory report",
+      "message": "Attached is today's low inventory report. Review products with fewer than 10 units.",
+      "attachmentFields": "data"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "diverse-8",
+  "title": "8. Pending Order Status Update",
+  "prompt": "Every morning, retrieve order records from Google Sheets. Check which orders have a Pending status. If an order's amount is greater than 50,000, update its status to Requires Review. Otherwise, update it to Processing. Use the existing row number to update each record.",
+  "spec": {
+   "name": "Pending Order Status Update",
+   "trigger": {
+    "id": "morning-trigger",
+    "node": "schedule.every",
+    "name": "Check pending orders every morning",
+    "config": {
+     "pollMode": "Every Day",
+     "pollHour": "7"
+    }
+   },
+   "steps": [
+    {
+     "id": "read-orders",
+     "node": "google-sheets.get-data",
+     "name": "Read order records",
+     "config": {
+      "sheetName": "Orders",
+      "limit": "0"
+     }
+    },
+    {
+     "id": "route-pending-orders",
+     "node": "code.run-code",
+     "name": "Set the status for pending orders",
+     "config": {
+      "jsCode": "return $input.all().flatMap((item) => {\n  const row = item.json.Sheet_Data;\n  if (!row || typeof row !== 'object') throw new Error('Expected order fields under Sheet_Data.');\n  if (String(row.Status ?? '').trim().toLowerCase() !== 'pending') return [];\n\n  const amount = Number(String(row.Amount ?? '').replace(/,/g, ''));\n  if (!Number.isFinite(amount)) throw new Error('Pending orders must have a numeric Amount.');\n  return [{\n    json: {\n      ...item.json,\n      NewStatus: amount > 50000 ? 'Requires Review' : 'Processing'\n    }\n  }];\n});"
+     }
+    },
+    {
+     "id": "update-order-status",
+     "node": "google-sheets.update-row",
+     "name": "Update each order using its row number",
+     "config": {
+      "sheetName": "Orders",
+      "values": [
+       [
+        "Status",
+        "{{node:route-pending-orders/NewStatus}}"
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "diverse-9",
+  "title": "9. Customer Feedback Analysis",
+  "prompt": "Whenever a customer submits feedback through the platform's form, collect their name, email, rating, and comments. Use MUNTQ to classify the feedback as Positive, Neutral, or Negative and generate a short summary. Save the original feedback, category, and summary in Google Sheets. If the feedback is negative, send a notification to the support manager.",
+  "spec": {
+   "name": "Customer Feedback Analysis",
+   "trigger": {
+    "id": "feedback-form",
+    "node": "form.on-submit",
+    "name": "Collect customer feedback",
+    "config": {
+     "title": "Share your feedback",
+     "path": "customer-feedback",
+     "intro": "Tell us about your experience. Feedback is reviewed by our team.",
+     "buttonLabel": "Submit feedback",
+     "message": "Thank you. Your feedback has been received.",
+     "fields": [
+      {
+       "label": "Name",
+       "type": "Short text",
+       "required": true,
+       "options": []
+      },
+      {
+       "label": "Email",
+       "type": "Email",
+       "required": true,
+       "options": []
+      },
+      {
+       "label": "Rating",
+       "type": "Number",
+       "required": true,
+       "options": []
+      },
+      {
+       "label": "Comments",
+       "type": "Long text",
+       "required": true,
+       "options": []
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "id": "classify-feedback",
+     "node": "muntq.ai-operation",
+     "name": "Classify feedback and summarize it",
+     "config": {
+      "inputType": "Text",
+      "operation": "Extract (with AI)",
+      "sourceText": "Customer: {{node:feedback-form/Form.Name}}\nRating: {{node:feedback-form/Form.Rating}}\nComments: {{node:feedback-form/Form.Comments}}",
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"category\": { \"type\": \"string\", \"enum\": [\"Positive\", \"Neutral\", \"Negative\"] },\n    \"summary\": { \"type\": \"string\" }\n  },\n  \"required\": [\"category\", \"summary\"]\n}",
+      "instruction": "Classify the feedback as Positive, Neutral, or Negative based on the customer's experience. Return a short, factual summary. Do not invent details or treat a high rating as positive if the comments clearly describe a serious problem."
+     }
+    },
+    {
+     "id": "save-feedback",
+     "node": "google-sheets.add-row",
+     "name": "Save feedback and analysis",
+     "config": {
+      "sheetName": "Feedback",
+      "values": [
+       [
+        "Name",
+        "{{node:feedback-form/Form.Name}}"
+       ],
+       [
+        "Email",
+        "{{node:feedback-form/Form.Email}}"
+       ],
+       [
+        "Rating",
+        "{{node:feedback-form/Form.Rating}}"
+       ],
+       [
+        "Comments",
+        "{{node:feedback-form/Form.Comments}}"
+       ],
+       [
+        "Category",
+        "{{node:classify-feedback/Intelligence.Result.category}}"
+       ],
+       [
+        "Summary",
+        "{{node:classify-feedback/Intelligence.Result.summary}}"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "negative-feedback-check",
+     "node": "flow-control.if",
+     "name": "Is the feedback negative?",
+     "when": [
+      [
+       "{{node:classify-feedback/Intelligence.Result.category}}",
+       "is equal to",
+       "Negative"
+      ]
+     ],
+     "then": [
+      {
+       "id": "notify-support-manager",
+       "node": "gmail.send-message",
+       "name": "Notify the support manager",
+       "config": {
+        "subject": "Negative customer feedback: {{node:feedback-form/Form.Name}}",
+        "message": "A customer submitted negative feedback.\n\nName: {{node:feedback-form/Form.Name}}\nEmail: {{node:feedback-form/Form.Email}}\nRating: {{node:feedback-form/Form.Rating}}\nComments: {{node:feedback-form/Form.Comments}}\n\nSummary: {{node:classify-feedback/Intelligence.Result.summary}}"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "diverse-10",
+  "title": "10. Monthly Spreadsheet Export",
+  "prompt": "At the end of each month, retrieve records from the completed-import tab in Google Sheets. Convert the records into a CSV file and email it to the data owner. After the email is sent successfully, delete the temporary sheet while keeping the spreadsheet file and its other tabs intact.",
+  "spec": {
+   "name": "Monthly Spreadsheet Export",
+   "trigger": {
+    "id": "month-close-trigger",
+    "node": "schedule.every",
+    "name": "Run at month end",
+    "config": {
+     "pollMode": "Custom (Cron)",
+     "cron": "59 23 L * *"
+    }
+   },
+   "steps": [
+    {
+     "id": "read-completed-import",
+     "node": "google-sheets.get-data",
+     "name": "Read completed-import records",
+     "config": {
+      "sheetName": "Completed Import",
+      "limit": "0"
+     }
+    },
+    {
+     "id": "convert-import-to-csv",
+     "node": "transform.convert-to-file",
+     "name": "Create monthly CSV",
+     "config": {
+      "fileName": "completed-import"
+     }
+    },
+    {
+     "id": "email-import-csv",
+     "node": "gmail.send-message",
+     "name": "Email CSV to the data owner",
+     "config": {
+      "subject": "Monthly completed-import export",
+      "message": "Attached is the monthly CSV export from the Completed Import tab.",
+      "attachmentFields": "data"
+     }
+    },
+    {
+     "id": "delete-completed-import-tab",
+     "node": "google-sheets.delete-sheet",
+     "name": "Delete the temporary tab after sending",
+     "config": {
+      "sheetName": "Completed Import"
+     }
+    }
+   ]
+  }
+ }
+]
