@@ -28,7 +28,11 @@ occurrence unless the instructions say otherwise.
 table headers/footers. Do not omit, merge, or invent line items.
 9. On continuation / parallel page batches: return ONLY newly found values from the pages shown \
 now. Do NOT re-emit rows already covered by earlier context — the caller merges batches itself. \
-Reuse carry-forward header values from context when a header is not reprinted on these pages."""
+Reuse carry-forward header values from context when a header is not reprinted on these pages.
+10. Exception for derived/computed fields (e.g., total_experience_years, durations, totals, counts): \
+if a schema field asks for a value computed from printed facts or dates (using Current date for \
+Present/ongoing), calculate it accurately from the document rather than returning null; otherwise \
+return null for missing fields."""
 
 
 def build_user_content(
@@ -287,7 +291,10 @@ English) unless the caller's instructions explicitly say to translate or normali
 table headers/footers.
 7. On continuation / parallel page batches: reuse the same JSON key names established in the earlier \
 context and return ONLY newly found values from the pages shown now. Do NOT re-emit rows already \
-covered by earlier context — the caller merges batches itself."""
+covered by earlier context — the caller merges batches itself.
+8. For derived/computed fields (e.g., total_experience_years, durations, totals, counts) requested \
+by instructions or naturally applicable, calculate them accurately from printed facts or dates \
+(using Current date for Present/ongoing) instead of inventing values."""
 
 
 def build_free_user_content(
