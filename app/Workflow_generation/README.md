@@ -8,6 +8,7 @@ Replace the old `app/Workflow_generation/` folder with this one. Do not merge th
     request
       -> pick the 4 most similar manual workflows (BM25)            engine/retrieval.py
       -> architect: one Qwen call, full node reference in context   engine/prompts.py
+      -> auto-fix certain mistakes (mail app, extra reads, filters)  engine/normalize.py
       -> compile the nested spec into workflow JSON                 engine/compiler.py
       -> verify references, outputs, logic and named requirements   engine/validator.py
       -> repair with the exact errors (bounded, reasoning on)       pipeline.py
@@ -20,6 +21,17 @@ positions, joins, default settings and credential types.
 prompt, so there is nothing to look up with tools. Each extra agent hand-off is a
 place to lose requirements and adds latency on a server with two sequences.
 Tool calling would also depend on vLLM launch flags.
+
+## Auto-fixes (no model call)
+Applied to the model's spec before compiling and reported as `auto-fix:` notes in `metadata.notes`:
+- Send/reply uses the mail app the workflow reads from, or the app the request names. An address such as
+  `x@gmail.com` is not a mention of Gmail.
+- A `get-email` right after a mail trigger is removed when nothing needs the body (unless the request asks for
+  "the full message"); one is added when something references `Message.Body`.
+- An If that only filters on subject/sender after a mail trigger becomes the trigger's own subject/sender setting.
+
+`tests/test_normalize.py` injects each of these mistakes into every library example and checks the original
+workflow comes back.
 
 ## API contract
 Request and response models are copied unchanged, as are the error codes and
@@ -49,11 +61,12 @@ Needs `fastapi`, `pydantic`, `pydantic-settings`, `openai`, `httpx`.
 ## Commands (from the repo root)
 
     python -m unittest discover -s app/Workflow_generation/tests -t .
-    python -m app.Workflow_generation.tools.evaluate                 # live model
+    python -m app.Workflow_generation.tools.evaluate                 # live model, library prompts held out
+    python -m app.Workflow_generation.tools.evaluate --suite challenge  # 12 unseen prompts (tools/authored.py)
     python -m app.Workflow_generation.tools.evaluate --thinking always
     python -m app.Workflow_generation.tools.build_examples app/existing_workflows
 
-**Teaching it:** add a manual JSON plus its prompt, then run `build_examples`.
+**Teaching it:** add a manual JSON plus its prompt (or a pair in `tools/authored.py`), then run `build_examples`.
 For a workflow it gets wrong, this is the first thing to try.
 
 **New nodes:** replace `node_catalog/nodes-catalog.json`. Describe behaviour the

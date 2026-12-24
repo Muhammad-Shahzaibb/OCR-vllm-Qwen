@@ -116,11 +116,10 @@ def _path_problem(source: dict, path: str) -> str | None:
     if node_type == "schedule.every":
         return None if head == "Schedule" else "a schedule provides only Schedule.RunAt and Schedule.Timestamp."
     if node_type in pf.MAIL_TRIGGERS:
-        have = ("Id", "ThreadId", "ConversationId", "From", "Subject", "Labels", "Attachments",
-                "Received", "HasAttachments")
+        have = pf.TRIGGER_FIELDS
         field = rest.split(".")[0]
         if node_type.startswith("outlook"):  # also accepts Graph's own casing
-            have = tuple(h.lower() for h in have) + ("bodypreview", "receiveddatetime")
+            have = tuple(h.lower() for h in have)
             field = field.lower()
         if head == "Message" and field in have:
             return None
@@ -203,8 +202,10 @@ def intent_gaps(request: str, workflow: dict | None) -> list[str]:
     """Things the request names outright that the workflow does not contain."""
     if not workflow:
         return []
+    from .normalize import clean_request
+
     used = [n["nodeTypeId"] for n in workflow["nodes"]]
-    text = request.lower()
+    text = clean_request(request).lower()  # "x@gmail.com" is an address, not an app
     gaps = []
     for pattern, wanted, label in _INTENTS:
         if re.search(pattern, text) and not any(u == w or (w.endswith(".") and u.startswith(w))

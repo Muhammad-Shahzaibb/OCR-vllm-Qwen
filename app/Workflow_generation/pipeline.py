@@ -20,6 +20,7 @@ from typing import Any
 from .config import WorkflowSettings, get_workflow_settings
 from .engine import prompts
 from .engine.catalog import Catalog
+from .engine.normalize import normalize
 from .engine.compiler import Compiled, Compiler, Issue
 from .engine.retrieval import ExampleIndex
 from .engine.validator import intent_gaps, validate
@@ -47,6 +48,7 @@ class Candidate:
     compiled: Compiled
     gaps: list[str]
     reply: str
+    fixes: list[str] = field(default_factory=list)
 
     @property
     def score(self) -> tuple[int, int, int]:
@@ -80,13 +82,17 @@ class WorkflowGenerationPipeline:
             compiled = Compiled(errors=[Issue("INVALID_JSON", f"The reply was not valid JSON ({exc}).")])
             return Candidate({}, compiled, [], reply)
         compiler = Compiler(self.catalog, request=prompt)
+        fixes: list[str] = []
         try:
-            compiled = validate(compiler.compile(copy.deepcopy(spec), name=name), prompt)
+            fixed, fixes = normalize(copy.deepcopy(spec), prompt, self.catalog)
+            reviewed = copy.deepcopy(fixed)  # compile() annotates its input
+            compiled = validate(compiler.compile(fixed, name=name), prompt)
+            spec = reviewed
         except Exception as exc:  # noqa: BLE001 - a bad spec shape must become feedback
             logger.warning("spec could not be compiled: %r", exc)
             compiled = Compiled(errors=[Issue("BAD_SPEC", f"The spec has the wrong shape ({exc!r}). "
                                               "Follow the spec format exactly.")])
-        return Candidate(spec, compiled, intent_gaps(prompt, compiled.workflow), reply)
+        return Candidate(spec, compiled, intent_gaps(prompt, compiled.workflow), reply, fixes)
 
     async def run(
         self,
@@ -189,6 +195,8 @@ class WorkflowGenerationPipeline:
             status = "draft"
         else:
             status = "valid_with_warnings" if warnings else "valid"
+        if best:
+            notes += [f"auto-fix: {f}" for f in best.fixes]
         if best and isinstance(best.spec.get("assumptions"), list):
             notes += [f"assumption: {a}" for a in best.spec["assumptions"][:8]]
 

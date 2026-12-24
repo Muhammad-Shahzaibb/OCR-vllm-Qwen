@@ -521,7 +521,7 @@
      "else": [
       {
        "id": "notify-finance-missing-amount",
-       "node": "gmail.send-message",
+       "node": "outlook.send-message",
        "name": "Notify finance when amount is missing",
        "config": {
         "to": "finance@example.com",
@@ -3639,7 +3639,7 @@
      "then": [
       {
        "id": "tech",
-       "node": "gmail.send-message",
+       "node": "outlook.send-message",
        "name": "Notify the technical team",
        "config": {
         "to": "team@example.com",
@@ -3663,7 +3663,7 @@
        "then": [
         {
          "id": "fin",
-         "node": "gmail.send-message",
+         "node": "outlook.send-message",
          "name": "Notify the finance team",
          "config": {
           "to": "team@example.com",
@@ -4051,6 +4051,874 @@
      "name": "Delete the temporary tab after sending",
      "config": {
       "sheetName": "Completed Import"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-1",
+  "title": "Resume extraction to Excel",
+  "prompt": "Read Outlook emails with the subject Resume. Using MUNTQ AI extract the candidate name, total years of professional experience, latest degree, certifications and past employers with positions from the attached resume. Save the data in an Excel file and send it to hr.team@gmail.com.",
+  "spec": {
+   "name": "Resume extraction to Excel",
+   "trigger": {
+    "id": "resume-email",
+    "node": "outlook.message-received",
+    "name": "Resume email",
+    "config": {
+     "subject": "Resume",
+     "hasAttachment": true,
+     "downloadAttachments": true,
+     "pollMode": "Every Minute"
+    }
+   },
+   "steps": [
+    {
+     "id": "extract-resume",
+     "node": "muntq.ai-operation",
+     "name": "Extract candidate details",
+     "config": {
+      "inputType": "File / attachment",
+      "operation": "Extract (with AI)",
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"candidateName\": {\n      \"type\": \"string\"\n    },\n    \"totalYearsOfExperience\": {\n      \"type\": \"number\"\n    },\n    \"latestDegree\": {\n      \"type\": \"string\"\n    },\n    \"certifications\": {\n      \"type\": \"string\"\n    },\n    \"pastEmployers\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"candidateName\",\n    \"totalYearsOfExperience\",\n    \"latestDegree\",\n    \"certifications\",\n    \"pastEmployers\"\n  ]\n}",
+      "instruction": "Extract the candidate's name, total years of professional experience as a number, latest degree, certifications as a comma-separated string and past employers with positions as a semicolon-separated string 'Employer (Position)'."
+     }
+    },
+    {
+     "id": "excel",
+     "node": "transform.convert-to-file",
+     "name": "Create the Excel file",
+     "config": {
+      "operation": "Convert to Excel",
+      "fileName": "resume-data",
+      "columns": [
+       [
+        "Candidate",
+        "{{node:extract-resume/Intelligence.Result.candidateName}}"
+       ],
+       [
+        "Years of experience",
+        "{{node:extract-resume/Intelligence.Result.totalYearsOfExperience}}"
+       ],
+       [
+        "Latest degree",
+        "{{node:extract-resume/Intelligence.Result.latestDegree}}"
+       ],
+       [
+        "Certifications",
+        "{{node:extract-resume/Intelligence.Result.certifications}}"
+       ],
+       [
+        "Past employers",
+        "{{node:extract-resume/Intelligence.Result.pastEmployers}}"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "send-excel",
+     "node": "outlook.send-message",
+     "name": "Send the Excel file",
+     "config": {
+      "to": "hr.team@gmail.com",
+      "subject": "Resume data",
+      "message": "The extracted resume data is attached.",
+      "attachmentFields": "data"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-2",
+  "title": "Gmail invoice to Sheets with reply",
+  "prompt": "Whenever a Gmail message with a PDF invoice arrives, use MUNTQ AI to extract the vendor, invoice number, date and total, add them as a row in the Invoices sheet of Google Sheets and reply to the sender saying we received it.",
+  "spec": {
+   "name": "Gmail invoice to Sheets with reply",
+   "trigger": {
+    "id": "invoice-mail",
+    "node": "gmail.message-received",
+    "name": "Invoice email",
+    "config": {
+     "hasAttachment": true,
+     "downloadAttachments": true
+    }
+   },
+   "steps": [
+    {
+     "id": "extract-invoice",
+     "node": "muntq.ai-operation",
+     "name": "Extract invoice",
+     "config": {
+      "inputType": "File / attachment",
+      "operation": "Extract (with AI)",
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"vendor\": {\n      \"type\": \"string\"\n    },\n    \"invoiceNumber\": {\n      \"type\": \"string\"\n    },\n    \"invoiceDate\": {\n      \"type\": \"string\"\n    },\n    \"total\": {\n      \"type\": \"number\"\n    }\n  },\n  \"required\": [\n    \"vendor\",\n    \"invoiceNumber\",\n    \"invoiceDate\",\n    \"total\"\n  ]\n}"
+     }
+    },
+    {
+     "id": "invoice-row",
+     "node": "google-sheets.add-row",
+     "name": "Add invoice row",
+     "config": {
+      "sheetName": "Invoices",
+      "values": [
+       [
+        "Vendor",
+        "{{node:extract-invoice/Intelligence.Result.vendor}}"
+       ],
+       [
+        "Invoice number",
+        "{{node:extract-invoice/Intelligence.Result.invoiceNumber}}"
+       ],
+       [
+        "Date",
+        "{{node:extract-invoice/Intelligence.Result.invoiceDate}}"
+       ],
+       [
+        "Total",
+        "{{node:extract-invoice/Intelligence.Result.total}}"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "confirm",
+     "node": "gmail.reply-email",
+     "name": "Reply to sender",
+     "config": {
+      "body": "Thank you, we have received your invoice."
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-3",
+  "title": "Contract summary",
+  "prompt": "When an Outlook email with a contract PDF arrives, have MUNTQ AI summarize the document and email the summary to legal@acme.com.",
+  "spec": {
+   "name": "Contract summary",
+   "trigger": {
+    "id": "contract-mail",
+    "node": "outlook.message-received",
+    "name": "Contract email",
+    "config": {
+     "hasAttachment": true,
+     "downloadAttachments": true
+    }
+   },
+   "steps": [
+    {
+     "id": "summarize-contract",
+     "node": "muntq.ai-operation",
+     "name": "Summarize contract",
+     "config": {
+      "inputType": "File / attachment",
+      "operation": "Summarize (with AI)",
+      "instruction": "Summarize the key parties, obligations, dates and amounts."
+     }
+    },
+    {
+     "id": "send-summary",
+     "node": "outlook.send-message",
+     "name": "Email the summary",
+     "config": {
+      "to": "legal@acme.com",
+      "subject": "Contract summary: {{node:contract-mail/Message.Subject}}",
+      "message": "{{node:summarize-contract/Intelligence.Result}}"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-4",
+  "title": "Billing email triage",
+  "prompt": "Watch the Gmail inbox for emails from billing@vendor.com. Read the email text, decide with MUNTQ AI whether it is urgent, and if it is urgent email oncall@acme.com, otherwise add it to the Billing Log sheet.",
+  "spec": {
+   "name": "Billing email triage",
+   "trigger": {
+    "id": "billing-mail",
+    "node": "gmail.message-received",
+    "name": "Billing email",
+    "config": {
+     "sender": "billing@vendor.com"
+    }
+   },
+   "steps": [
+    {
+     "id": "read-billing",
+     "node": "gmail.get-email",
+     "name": "Read the email body",
+     "config": {
+      "target": "By ID",
+      "messageId": "{{node:billing-mail/Message.Id}}"
+     }
+    },
+    {
+     "id": "urgency",
+     "node": "muntq.ai-operation",
+     "name": "Classify urgency",
+     "config": {
+      "inputType": "Text",
+      "operation": "Classify text (with AI)",
+      "sourceText": "{{node:read-billing/Message.Body}}",
+      "labels": "urgent, normal",
+      "instruction": "Classify whether the email needs action today (urgent) or not (normal)."
+     }
+    },
+    {
+     "id": "is-urgent",
+     "node": "flow-control.if",
+     "name": "Is it urgent?",
+     "when": [
+      [
+       "{{node:urgency/Intelligence.Result.label}}",
+       "is equal to",
+       "urgent"
+      ]
+     ],
+     "then": [
+      {
+       "id": "page-oncall",
+       "node": "gmail.send-message",
+       "name": "Email on-call",
+       "config": {
+        "to": "oncall@acme.com",
+        "subject": "Urgent billing email: {{node:billing-mail/Message.Subject}}",
+        "message": "{{node:read-billing/Message.Body}}"
+       }
+      }
+     ],
+     "else": [
+      {
+       "id": "log-billing",
+       "node": "google-sheets.add-row",
+       "name": "Add to Billing Log",
+       "config": {
+        "sheetName": "Billing Log",
+        "values": [
+         [
+          "Subject",
+          "{{node:billing-mail/Message.Subject}}"
+         ],
+         [
+          "From",
+          "{{node:billing-mail/Message.From}}"
+         ]
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-5",
+  "title": "Weekday pending tasks CSV",
+  "prompt": "Every weekday at 8:30 read the Tasks sheet, keep only the rows where Status is Pending, turn them into a CSV file and email it to manager@acme.com.",
+  "spec": {
+   "name": "Weekday pending tasks CSV",
+   "trigger": {
+    "id": "weekday-morning",
+    "node": "schedule.every",
+    "name": "Weekdays 8:30",
+    "config": {
+     "pollMode": "Custom (Cron)",
+     "cron": "30 8 * * 1-5"
+    }
+   },
+   "steps": [
+    {
+     "id": "read-tasks",
+     "node": "google-sheets.get-data",
+     "name": "Read Tasks",
+     "config": {
+      "sheetName": "Tasks",
+      "limit": "1000"
+     }
+    },
+    {
+     "id": "only-pending",
+     "node": "flow-control.filter",
+     "name": "Keep pending",
+     "config": {
+      "when": [
+       [
+        "{{node:read-tasks/Sheet_Data.Status}}",
+        "is equal to",
+        "Pending"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "tasks-csv",
+     "node": "transform.convert-to-file",
+     "name": "Create CSV",
+     "config": {
+      "operation": "Convert to CSV",
+      "fileName": "pending-tasks"
+     }
+    },
+    {
+     "id": "send-tasks",
+     "node": "gmail.send-message",
+     "name": "Email the CSV",
+     "config": {
+      "to": "manager@acme.com",
+      "subject": "Pending tasks",
+      "message": "The pending tasks are attached.",
+      "attachmentFields": "data"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-6",
+  "title": "Order approval",
+  "prompt": "When an order is posted to a webhook with customerEmail and amount: if the amount is over 5000 ask for approval by finance@acme.com and, once approved, create the order in SAP; otherwise just add it to the Orders sheet.",
+  "spec": {
+   "name": "Order approval",
+   "trigger": {
+    "id": "order-hook",
+    "node": "webhook.on-request",
+    "name": "Order webhook"
+   },
+   "steps": [
+    {
+     "id": "big-order",
+     "node": "flow-control.if",
+     "name": "Over 5000?",
+     "when": [
+      [
+       "{{node:order-hook/Body.amount}}",
+       "is greater than",
+       "5000"
+      ]
+     ],
+     "then": [
+      {
+       "id": "finance-approval",
+       "node": "flow-control.approval",
+       "name": "Finance approval",
+       "config": {
+        "notifyEmail": "finance@acme.com",
+        "approvalMessage": "Approve order for {{node:order-hook/Body.customerEmail}}?"
+       }
+      },
+      {
+       "id": "approved",
+       "node": "flow-control.if",
+       "name": "Approved?",
+       "when": [
+        [
+         "{{node:finance-approval/Approval.Decision}}",
+         "is equal to",
+         "approved"
+        ]
+       ],
+       "then": [
+        {
+         "id": "sap-order",
+         "node": "sap.create-record",
+         "name": "Create SAP order",
+         "config": {
+          "record": "{\"CustomerEmail\": \"{{node:order-hook/Body.customerEmail}}\", \"Amount\": \"{{node:order-hook/Body.amount}}\"}"
+         }
+        }
+       ]
+      }
+     ],
+     "else": [
+      {
+       "id": "order-row",
+       "node": "google-sheets.add-row",
+       "name": "Add to Orders",
+       "config": {
+        "sheetName": "Orders",
+        "values": [
+         [
+          "Email",
+          "{{node:order-hook/Body.customerEmail}}"
+         ],
+         [
+          "Amount",
+          "{{node:order-hook/Body.amount}}"
+         ]
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-7",
+  "title": "Request form intake",
+  "prompt": "Create a form with name, email, request type (Billing, Technical, Other) and details. When it is submitted, classify the details with MUNTQ AI as bug, question or feature, save everything to the Requests sheet and email the requester a confirmation.",
+  "spec": {
+   "name": "Request form intake",
+   "trigger": {
+    "id": "request-form",
+    "node": "form.on-submit",
+    "name": "Request form",
+    "config": {
+     "title": "Support request",
+     "fields": [
+      {
+       "label": "Name",
+       "type": "Short text"
+      },
+      {
+       "label": "Email",
+       "type": "Email"
+      },
+      {
+       "label": "Request type",
+       "type": "Dropdown",
+       "options": [
+        "Billing",
+        "Technical",
+        "Other"
+       ]
+      },
+      {
+       "label": "Details",
+       "type": "Long text"
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "id": "classify-request",
+     "node": "muntq.ai-operation",
+     "name": "Classify the request",
+     "config": {
+      "inputType": "Text",
+      "operation": "Classify text (with AI)",
+      "sourceText": "{{node:request-form/Form.Details}}",
+      "labels": "bug, question, feature",
+      "instruction": "Classify the request."
+     }
+    },
+    {
+     "id": "request-row",
+     "node": "google-sheets.add-row",
+     "name": "Save request",
+     "config": {
+      "sheetName": "Requests",
+      "values": [
+       [
+        "Name",
+        "{{node:request-form/Form.Name}}"
+       ],
+       [
+        "Email",
+        "{{node:request-form/Form.Email}}"
+       ],
+       [
+        "Type",
+        "{{node:request-form/Form.Request type}}"
+       ],
+       [
+        "Details",
+        "{{node:request-form/Form.Details}}"
+       ],
+       [
+        "Category",
+        "{{node:classify-request/Intelligence.Result.label}}"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "confirm-request",
+     "node": "gmail.send-message",
+     "name": "Confirm to requester",
+     "config": {
+      "to": "{{node:request-form/Form.Email}}",
+      "subject": "We received your request",
+      "message": "Hello {{node:request-form/Form.Name}}, we received your request and will reply soon."
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-8",
+  "title": "Receipt images to Expenses",
+  "prompt": "When an Outlook email arrives with a receipt image attached, extract the merchant, date and total with MUNTQ AI and add them to the Expenses sheet.",
+  "spec": {
+   "name": "Receipt images to Expenses",
+   "trigger": {
+    "id": "receipt-mail",
+    "node": "outlook.message-received",
+    "name": "Receipt email",
+    "config": {
+     "hasAttachment": true,
+     "downloadAttachments": true
+    }
+   },
+   "steps": [
+    {
+     "id": "extract-receipt",
+     "node": "muntq.ai-operation",
+     "name": "Extract receipt",
+     "config": {
+      "inputType": "Image",
+      "operation": "Extract (with AI)",
+      "schema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"merchant\": {\n      \"type\": \"string\"\n    },\n    \"date\": {\n      \"type\": \"string\"\n    },\n    \"total\": {\n      \"type\": \"number\"\n    }\n  },\n  \"required\": [\n    \"merchant\",\n    \"date\",\n    \"total\"\n  ]\n}"
+     }
+    },
+    {
+     "id": "expense-row",
+     "node": "google-sheets.add-row",
+     "name": "Add expense",
+     "config": {
+      "sheetName": "Expenses",
+      "values": [
+       [
+        "Merchant",
+        "{{node:extract-receipt/Intelligence.Result.merchant}}"
+       ],
+       [
+        "Date",
+        "{{node:extract-receipt/Intelligence.Result.date}}"
+       ],
+       [
+        "Total",
+        "{{node:extract-receipt/Intelligence.Result.total}}"
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-9",
+  "title": "Health check alert",
+  "prompt": "Every 10 minutes call https://status.acme.com/api/health. If the request fails, email ops@acme.com.",
+  "spec": {
+   "name": "Health check alert",
+   "trigger": {
+    "id": "every-ten",
+    "node": "schedule.every",
+    "name": "Every 10 minutes",
+    "config": {
+     "pollMode": "Every X minutes",
+     "pollMinute": "10"
+    }
+   },
+   "steps": [
+    {
+     "id": "health",
+     "node": "http.api-request",
+     "name": "Check health",
+     "config": {
+      "method": "GET",
+      "url": "https://status.acme.com/api/health"
+     },
+     "on_error": [
+      {
+       "id": "alert-ops",
+       "node": "gmail.send-message",
+       "name": "Email ops",
+       "config": {
+        "to": "ops@acme.com",
+        "subject": "Health check failed",
+        "message": "The health endpoint did not respond."
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-10",
+  "title": "Monday high-priority tickets",
+  "prompt": "Every Monday at 9 fetch the open tickets from https://api.acme.com/tickets, split them into single tickets, keep only those with priority high and add each one to the Escalations sheet.",
+  "spec": {
+   "name": "Monday high-priority tickets",
+   "trigger": {
+    "id": "monday-nine",
+    "node": "schedule.every",
+    "name": "Monday 9:00",
+    "config": {
+     "pollMode": "Every Week",
+     "pollWeekday": "Monday",
+     "pollHour": "9",
+     "pollMinute": "0"
+    }
+   },
+   "steps": [
+    {
+     "id": "get-tickets",
+     "node": "http.api-request",
+     "name": "Fetch tickets",
+     "config": {
+      "method": "GET",
+      "url": "https://api.acme.com/tickets"
+     }
+    },
+    {
+     "id": "split-tickets",
+     "node": "transform.split-out",
+     "name": "One item per ticket",
+     "config": {
+      "field": "tickets"
+     }
+    },
+    {
+     "id": "only-high",
+     "node": "flow-control.filter",
+     "name": "Only high priority",
+     "config": {
+      "when": [
+       [
+        "{{node:split-tickets/priority}}",
+        "is equal to",
+        "high"
+       ]
+      ]
+     }
+    },
+    {
+     "id": "escalation-row",
+     "node": "google-sheets.add-row",
+     "name": "Add to Escalations",
+     "config": {
+      "sheetName": "Escalations",
+      "values": [
+       [
+        "Ticket",
+        "{{node:split-tickets/id}}"
+       ],
+       [
+        "Title",
+        "{{node:split-tickets/title}}"
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-11",
+  "title": "PDF question and reply",
+  "prompt": "When a Gmail email with a PDF arrives, ask the document 'What is the total amount due?' with MUNTQ AI and reply to the sender with the answer.",
+  "spec": {
+   "name": "PDF question and reply",
+   "trigger": {
+    "id": "pdf-mail",
+    "node": "gmail.message-received",
+    "name": "PDF email",
+    "config": {
+     "hasAttachment": true,
+     "downloadAttachments": true
+    }
+   },
+   "steps": [
+    {
+     "id": "ask-total",
+     "node": "muntq.ai-operation",
+     "name": "Ask for the total",
+     "config": {
+      "inputType": "File / attachment",
+      "operation": "Document Q&A",
+      "question": "What is the total amount due?"
+     }
+    },
+    {
+     "id": "reply-total",
+     "node": "gmail.reply-email",
+     "name": "Reply with the answer",
+     "config": {
+      "body": "The total amount due is {{node:ask-total/Intelligence.Result}}."
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-12",
+  "title": "Feedback summary",
+  "prompt": "Customer feedback arrives in Outlook with subject Feedback. Read the email text, summarize it with MUNTQ AI in two sentences and email the summary to product@acme.com.",
+  "spec": {
+   "name": "Feedback summary",
+   "trigger": {
+    "id": "feedback-mail",
+    "node": "outlook.message-received",
+    "name": "Feedback email",
+    "config": {
+     "subject": "Feedback"
+    }
+   },
+   "steps": [
+    {
+     "id": "read-feedback",
+     "node": "outlook.get-email",
+     "name": "Read the email text",
+     "config": {
+      "target": "By ID",
+      "messageId": "{{node:feedback-mail/Message.Id}}"
+     }
+    },
+    {
+     "id": "summarize-feedback",
+     "node": "muntq.ai-operation",
+     "name": "Summarize feedback",
+     "config": {
+      "inputType": "Text",
+      "operation": "Rewrite (with AI)",
+      "sourceText": "{{node:read-feedback/Message.Body}}",
+      "style": "Summarize the feedback in two sentences."
+     }
+    },
+    {
+     "id": "send-feedback",
+     "node": "outlook.send-message",
+     "name": "Email the summary",
+     "config": {
+      "to": "product@acme.com",
+      "subject": "Feedback summary",
+      "message": "{{node:summarize-feedback/Intelligence.Result}}"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-13",
+  "title": "PDF routing by type",
+  "prompt": "When a PDF arrives in Gmail, classify it with MUNTQ AI as invoice, contract or other. Email invoices to ap@acme.com and contracts to legal@acme.com; ignore other documents.",
+  "spec": {
+   "name": "PDF routing by type",
+   "trigger": {
+    "id": "doc-mail",
+    "node": "gmail.message-received",
+    "name": "Document email",
+    "config": {
+     "hasAttachment": true,
+     "downloadAttachments": true
+    }
+   },
+   "steps": [
+    {
+     "id": "classify-doc",
+     "node": "muntq.ai-operation",
+     "name": "Classify document",
+     "config": {
+      "inputType": "File / attachment",
+      "operation": "Classify file (with AI)",
+      "labels": "invoice, contract, other"
+     }
+    },
+    {
+     "id": "doc-router",
+     "node": "flow-control.router",
+     "name": "Route by type",
+     "routes": [
+      {
+       "label": "Invoice",
+       "when": [
+        [
+         "{{node:classify-doc/Intelligence.Result.label}}",
+         "is equal to",
+         "invoice"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "to-ap",
+         "node": "gmail.send-message",
+         "name": "Email AP",
+         "config": {
+          "to": "ap@acme.com",
+          "subject": "Invoice received",
+          "message": "A new invoice arrived."
+         }
+        }
+       ]
+      },
+      {
+       "label": "Contract",
+       "when": [
+        [
+         "{{node:classify-doc/Intelligence.Result.label}}",
+         "is equal to",
+         "contract"
+        ]
+       ],
+       "steps": [
+        {
+         "id": "to-legal",
+         "node": "gmail.send-message",
+         "name": "Email legal",
+         "config": {
+          "to": "legal@acme.com",
+          "subject": "Contract received",
+          "message": "A new contract arrived."
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "authored-14",
+  "title": "Monthly sales total",
+  "prompt": "On the first day of every month at 7:00 read the Sales sheet, add up the Amount column with code and email the total to cfo@acme.com using Outlook.",
+  "spec": {
+   "name": "Monthly sales total",
+   "trigger": {
+    "id": "month-start",
+    "node": "schedule.every",
+    "name": "Monthly 7:00",
+    "config": {
+     "pollMode": "Every Month",
+     "pollDayOfMonth": "1",
+     "pollHour": "7",
+     "pollMinute": "0"
+    }
+   },
+   "steps": [
+    {
+     "id": "read-sales",
+     "node": "google-sheets.get-data",
+     "name": "Read Sales",
+     "config": {
+      "sheetName": "Sales",
+      "limit": "5000"
+     }
+    },
+    {
+     "id": "sum-sales",
+     "node": "code.run-code",
+     "name": "Add up Amount",
+     "config": {
+      "jsCode": "const total = $input.all().reduce((sum, item) => sum + Number(item.json.Sheet_Data?.Amount ?? item.json.Amount ?? 0), 0);\nreturn [{ json: { Total: total } }];"
+     }
+    },
+    {
+     "id": "send-total",
+     "node": "outlook.send-message",
+     "name": "Email the total",
+     "config": {
+      "to": "cfo@acme.com",
+      "subject": "Monthly sales total",
+      "message": "Total sales this month: {{node:sum-sales/Total}}"
      }
     }
    ]

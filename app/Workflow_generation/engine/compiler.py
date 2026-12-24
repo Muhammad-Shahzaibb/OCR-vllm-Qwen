@@ -164,6 +164,9 @@ class Compiler:
             self._error("EXTRA_TRIGGER", f"'{node_type}' is a trigger and cannot be used inside steps. "
                         "A workflow has exactly one trigger.", key)
         config = self._config(node_type, step, key)
+        if node_type.endswith(".get-email") and not step.get("note"):
+            step["note"] = ("Fetches the full message. The mail trigger only provides sender, subject and "
+                            "attachments, so steps that read the email text need this.")
         column = 1 + max((self.column[p[0]] for p in incoming), default=-1)
         self.column[key] = column
         self.nodes.append({
@@ -274,6 +277,10 @@ class Compiler:
     # -- configuration -----------------------------------------------------
     def _config(self, node_type: str, step: dict, key: str) -> dict:
         supplied = dict(step.get("config") or {})
+        for name in ("when", "match", "then", "else", "on_error"):  # structure belongs beside config
+            if name in supplied and step.get(name) is None:
+                step[name] = supplied[name]
+            supplied.pop(name, None)
         config = json.loads(json.dumps(pf.DEFAULTS.get(node_type, {})))
         allowed = self.catalog.input_keys(node_type)
         for name in list(supplied):

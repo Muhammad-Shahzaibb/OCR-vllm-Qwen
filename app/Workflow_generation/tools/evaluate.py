@@ -36,6 +36,8 @@ def shape(workflow: dict) -> tuple[Counter, Counter]:
 
 async def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--suite", choices=["library", "challenge"], default="library",
+                        help="challenge = held-out prompts written after the library was built")
     parser.add_argument("--only", default="")
     parser.add_argument("--no-review", action="store_true")
     parser.add_argument("--thinking", choices=["never", "repair", "always"])
@@ -48,7 +50,13 @@ async def main() -> None:
     pipeline = WorkflowGenerationPipeline(WorkflowSettings(**changes))
     pipeline.catalog.ensure_loaded()
     wanted = {x for x in args.only.split(",") if x}
-    items = [i for i in pipeline.retriever.items if not wanted or i["id"] in wanted]
+    if args.suite == "challenge":
+        from .authored import CHALLENGE
+
+        items = [{"id": f"challenge-{n}", "prompt": p, "spec": sp} for n, (p, sp) in enumerate(CHALLENGE, 1)]
+    else:
+        items = pipeline.retriever.items
+    items = [i for i in items if not wanted or i["id"] in wanted]
     out = Path("eval_reports/workflows")
     out.mkdir(parents=True, exist_ok=True)
     gate = asyncio.Semaphore(args.concurrency)
@@ -56,10 +64,11 @@ async def main() -> None:
     async def one(item: dict) -> dict:
         async with gate:
             result = await pipeline.run(item["prompt"], options={"holdout_similarity": 0.6})
+        spec_notes = [n for n in result.response.metadata.notes if n.startswith("auto-fix")]
         response = result.response
         row = {"id": item["id"], "status": response.status, "node_f1": 0.0, "edge_f1": 0.0,
                "seconds": response.metadata.elapsed_ms / 1000,
-               "errors": [e.message for e in response.validation.errors]}
+               "errors": [e.message for e in response.validation.errors], "auto_fixes": spec_notes}
         if response.workflow:
             truth = Compiler(pipeline.catalog).compile(json.loads(json.dumps(item["spec"]))).workflow
             expected, actual = shape(truth), shape(response.workflow)
@@ -73,6 +82,7 @@ async def main() -> None:
     rows = await asyncio.gather(*(one(i) for i in items))
     count = max(1, len(rows))
     summary = {
+        "auto_fix_rate": round(sum(bool(r["auto_fixes"]) for r in rows) / count, 3),
         "prompts": len(rows),
         "node_f1": round(sum(r["node_f1"] for r in rows) / count, 3),
         "edge_f1": round(sum(r["edge_f1"] for r in rows) / count, 3),
@@ -80,7 +90,7 @@ async def main() -> None:
         "valid": round(sum(r["status"].startswith("valid") for r in rows) / count, 3),
         "mean_seconds": round(sum(r["seconds"] for r in rows) / count, 1),
     }
-    Path("eval_reports/v2-latest.json").write_text(
+    Path(f"eval_reports/v2-{args.suite}-latest.json").write_text(
         json.dumps({"summary": summary, "results": rows}, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=2))
 

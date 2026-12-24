@@ -192,3 +192,14 @@ OUTPUT_NOTES: dict[str, str] = {
     "transform.edit-fields": "the field names you assign",
     "flow-control.approval": "Approval.Decision ('approved' or 'rejected')",
 }
+
+#: Message fields a mail *trigger* provides; anything else (the body, recipients,
+#: date) needs a get-email step.
+TRIGGER_FIELDS = (
+    "Id", "ThreadId", "ConversationId", "From", "Subject", "Labels", "Attachments",
+    "Received", "HasAttachments", "bodyPreview", "receivedDateTime",
+)
+APP_NAMES = {
+    "gmail": r"\bgmail\b|\bgoogle mail\b",
+    "outlook": r"\boutlook\b|\boffice ?365\b|\bmicrosoft (?:365|mail)\b",
+}

@@ -41,9 +41,12 @@ Use {{node:<step id>/<path>}} with a step that runs earlier on the same path. Pa
 - One two-way decision: flow-control.if. Three or more exclusive outcomes, or when a Router is asked for: flow-control.router.
 - "Ignore X" means X gets no route and no step.
 - Human approval: flow-control.approval, then flow-control.if on {{node:<approval id>/Approval.Decision}} is equal to "approved".
-- Mail triggers give no body. To read the text add gmail.get-email / outlook.get-email with
-  target "By ID", messageId {{node:<trigger id>/Message.Id}}, then use its Message.Body.
-- Finding mail on a schedule: schedule.every followed by get-email with target "Search".
+- A mail trigger (gmail/outlook.message-received) already provides the attachments and the Message.Id, From, Subject.
+  Put "subject contains" and "sender" filters in the trigger's own subject/sender settings, never in an If step.
+- Add get-email ONLY when the email BODY text is needed (target "By ID", messageId {{node:<trigger id>/Message.Id}},
+  then use its Message.Body) or the request says to fetch the full message. Never add it just to "read" an email:
+  a second mail step after the mail trigger is a mistake. Files come from the trigger itself.
+- On a schedule, find mail with schedule.every followed by get-email with target "Search".
 - All AI work uses muntq.ai-operation. config.inputType and config.operation must be one of:
 """ + "\n".join(
     f"    {input_type}: " + "; ".join(
@@ -52,8 +55,14 @@ Use {{node:<step id>/<path>}} with a step that runs earlier on the same path. Pa
   Summarizing or translating plain text = Text "Rewrite (with AI)" with the instruction in "style", or
   Text "Extract (with AI)" when you need named fields. "schema" is a JSON Schema object with "properties";
   give every value you will branch on or save its own property (use "enum" for categories).
-- Send notifications with gmail.send-message unless the request says Outlook. Reply to the message that
-  started the run with that provider's reply-email.
+- Send and reply with the mail app the workflow reads from: Outlook trigger -> outlook.send-message / outlook.reply-email;
+  Gmail trigger -> gmail.send-message / gmail.reply-email. With no mail trigger, use the app the request names,
+  otherwise gmail.send-message. The recipient's address says nothing about the app ("send it to bob@gmail.com"
+  from an Outlook workflow is still outlook.send-message). Reply only to the sender of the triggering mail.
+- "Save as an Excel/CSV file and send it" = transform.convert-to-file (operation "Convert to Excel"/"Convert to CSV"),
+  then the send step with attachmentFields "data". It needs no spreadsheet and no Google Sheets step.
+- Fields that end up in a spreadsheet or CSV column should be flat strings or numbers in the extraction schema
+  (join lists into one string such as "Employer (Position); Employer (Position)").
 - Google Sheets "values" is [[column, value], ...]. update-row takes rowNumber from {{node:<get-data id>/Row_Number}}.
 - Totals, grouping, comparisons and reshaping go in code.run-code (JavaScript over $input.all(); return
   [{json:{...}}]). Fields it returns are referenced as {{node:<id>/FieldName}}.
@@ -63,7 +72,7 @@ Use {{node:<step id>/<path>}} with a step that runs earlier on the same path. Pa
   month end: cron "59 23 L * *".
 - Never invent spreadsheet ids, real email addresses or secrets. Omit spreadsheetId; use role@example.com
   addresses and https://api.example.com/... URLs when the request gives none.
-- Do exactly what was asked: no extra logging, notifications or error handling.
+- Do exactly what was asked, with the fewest steps that do it: no extra logging, notifications, checks or error handling.
 
 # Node reference
 """

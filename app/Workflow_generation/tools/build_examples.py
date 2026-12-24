@@ -20,6 +20,8 @@ sys.path.insert(0, str(PACKAGE))
 from engine.catalog import Catalog  # noqa: E402
 from engine.compiler import Compiler  # noqa: E402
 from engine.decompiler import decompile, scrub  # noqa: E402
+from engine.normalize import normalize  # noqa: E402
+from tools.authored import EXAMPLES as AUTHORED  # noqa: E402
 from engine.validator import intent_gaps, validate  # noqa: E402
 
 #: docx prompt number -> JSON file number, where they differ (None = no usable pair).
@@ -103,12 +105,21 @@ def main() -> int:
             prompt = prompt.replace(old, new)
         spec = decompile(json.loads(path.read_text(encoding="utf-8-sig")))
         apply_fixes(example_id, spec)
+        spec, _ = normalize(spec, prompt, catalog)  # the library must obey the same rules as the output
         compiled = validate(Compiler(catalog).compile(json.loads(json.dumps(spec))), prompt)
         problems = [e.message for e in compiled.errors] + intent_gaps(prompt, compiled.workflow)
         if problems:
             print(f"skipped {example_id} ({path.name}): {problems[0]}")
             continue
         library.append({"id": example_id, "title": scrub(title), "prompt": scrub(prompt), "spec": spec})
+    for number, (prompt, spec) in enumerate(AUTHORED, 1):
+        spec, _ = normalize(json.loads(json.dumps(spec)), prompt, catalog)
+        compiled = validate(Compiler(catalog).compile(json.loads(json.dumps(spec))), prompt)
+        problems = [e.message for e in compiled.errors] + intent_gaps(prompt, compiled.workflow)
+        if problems:
+            print(f"skipped authored-{number}: {problems[0]}")
+            continue
+        library.append({"id": f"authored-{number}", "title": spec["name"], "prompt": prompt, "spec": spec})
     target = PACKAGE / "examples" / "library.json"
     target.write_text(json.dumps(library, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {len(library)} examples to {target}")
