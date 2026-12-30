@@ -212,3 +212,22 @@ def intent_gaps(request: str, workflow: dict | None) -> list[str]:
                                                 for u in used for w in wanted):
             gaps.append(f"The request mentions {label}, but the workflow has none.")
     return gaps
+
+
+def unresolved_requirements(workflow: dict | None) -> list[str]:
+    """Placeholders still waiting for a real value (the editor's counterpart to the compiler's list)."""
+    out: list[str] = []
+    for node in (workflow or {}).get("nodes", []):
+        key, config = node["key"], node.get("config") or {}
+        if node["nodeTypeId"].startswith("google-sheets.") and "spreadsheetId" in config \
+                and not str(config["spreadsheetId"]).strip():
+            out.append(f"Select the spreadsheet for step '{key}'.")
+        for name in ("to", "cc", "bcc", "notifyEmail"):
+            if "@example.com" in str(config.get(name) or ""):
+                out.append(f"Set the real address for '{name}' on step '{key}' (placeholder: {config[name]}).")
+        if "example.com" in str(config.get("url") or "") and "@" not in str(config.get("url")):
+            out.append(f"Verify the URL of step '{key}'.")
+        for name, value in config.items():
+            if isinstance(value, str) and "REPLACE_WITH" in value and name != "url":
+                out.append(f"Set {name} on step '{key}'.")
+    return out

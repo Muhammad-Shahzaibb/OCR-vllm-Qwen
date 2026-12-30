@@ -109,3 +109,59 @@ class WorkflowHealthResponse(BaseModel):
     embedding_backend: str
     index_ready: bool
     llm_model: str
+
+
+# --------------------------------------------------------------------------- #
+# Modify workflow (POST /api/v1/workflows/modify)
+# --------------------------------------------------------------------------- #
+class ModifyWorkflowOptions(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    max_correction_attempts: int | None = Field(default=None, ge=0, le=5)
+    include_examples: bool = True
+    #: Reject (422) instead of returning a draft when the result still has errors.
+    strict: bool = False
+
+
+class ModifyWorkflowRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    workflow: dict[str, Any] = Field(description="The current workflow JSON, as returned by /generate or exported.")
+    prompt: str = Field(min_length=3, max_length=8000,
+                        description="What to change, or e.g. 'Fix the errors'.")
+    workflow_name: str | None = Field(default=None, max_length=200, description="Optional new display name.")
+    issues: list[str | dict[str, Any]] = Field(
+        default_factory=list, max_length=50,
+        description="Problems to fix: strings, or validation errors from an earlier response.")
+    options: ModifyWorkflowOptions | None = None
+
+
+class ChangedNode(BaseModel):
+    key: str
+    name: str = ""
+    node_type: str = ""
+    #: For modified nodes: "name", "node_type" and "config.<setting>" entries.
+    changed: list[str] = Field(default_factory=list)
+
+
+class WorkflowChanges(BaseModel):
+    summary: str = ""
+    #: The model's own one-line description of the edit.
+    description: str | None = None
+    added: list[ChangedNode] = Field(default_factory=list)
+    removed: list[ChangedNode] = Field(default_factory=list)
+    modified: list[ChangedNode] = Field(default_factory=list)
+    unchanged_count: int = 0
+    connections_changed: bool = False
+    #: unchanged | recomputed (whole canvas re-laid out) | adjusted (your layout kept, new nodes placed)
+    layout: Literal["unchanged", "recomputed", "adjusted"] = "unchanged"
+
+
+class ModifyWorkflowResponse(BaseModel):
+    status: Literal["valid", "valid_with_warnings", "draft"]
+    #: False when the edit could not be applied safely and ``workflow`` is the unchanged original.
+    applied: bool = True
+    workflow: dict[str, Any] | None = None
+    validation: ValidationResult = Field(default_factory=ValidationResult)
+    changes: WorkflowChanges = Field(default_factory=WorkflowChanges)
+    metadata: GenerationMetadata = Field(default_factory=GenerationMetadata)

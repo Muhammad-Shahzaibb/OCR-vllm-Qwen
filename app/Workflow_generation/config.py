@@ -46,6 +46,12 @@ class WorkflowSettings(BaseSettings):
     #: Soft deadline: no new repair/review round starts if it would not fit.
     request_timeout_s: float = 420.0
 
+    # --- modify -------------------------------------------------------------
+    modify_max_nodes: int = Field(default=80, ge=5, le=500)
+    modify_max_bytes: int = Field(default=600_000, ge=10_000)
+    #: Worked edits shown to the model (picked by similarity to the instruction).
+    modify_examples: int = Field(default=3, ge=0, le=9)
+
     # --- API ------------------------------------------------------------------
     require_api_key: bool = False
 

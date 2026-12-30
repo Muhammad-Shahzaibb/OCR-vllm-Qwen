@@ -1,8 +1,9 @@
-"""HTTP surface for workflow generation.
+"""HTTP surface for workflow generation and modification.
 
-Three endpoints only (backend feature, no save/execute/edit APIs):
+Four endpoints (no save/execute APIs):
 
 * ``POST /api/v1/workflows/generate`` — natural language → workflow JSON
+* ``POST /api/v1/workflows/modify``   — existing workflow + instruction → edited workflow
 * ``GET  /api/v1/workflows/health``   — pipeline readiness
 * ``GET  /api/v1/workflows/catalog/status`` — catalog + retrieval index status
 """
@@ -21,8 +22,11 @@ from .schemas import (
     CatalogStatusResponse,
     GenerateWorkflowRequest,
     GenerateWorkflowResponse,
+    ModifyWorkflowRequest,
+    ModifyWorkflowResponse,
     WorkflowHealthResponse,
 )
+from .engine.modify import WorkflowInputError
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +106,59 @@ async def generate_workflow(request: GenerateWorkflowRequest) -> GenerateWorkflo
             },
         )
 
+    return response
+
+
+# --------------------------------------------------------------------------- #
+# POST /api/v1/workflows/modify
+# --------------------------------------------------------------------------- #
+@router.post(
+    "/modify",
+    response_model=ModifyWorkflowResponse,
+    summary="Modify an existing workflow from a natural-language instruction",
+    responses={
+        401: {"description": "Missing/invalid X-API-Key (only when WORKFLOW_REQUIRE_API_KEY=true)"},
+        422: {"description": "Invalid request, a workflow shape that cannot be edited safely "
+                             "(INVALID_WORKFLOW / UNSUPPORTED_WORKFLOW_SHAPE), or a draft under options.strict=true"},
+        500: {"description": "Pipeline failure (the workflow you sent is untouched)"},
+    },
+    dependencies=[AuthDep],
+)
+async def modify_workflow(request: ModifyWorkflowRequest) -> ModifyWorkflowResponse:
+    pipeline = get_pipeline()
+    options: dict[str, Any] = request.options.model_dump(exclude_none=True) if request.options else {}
+
+    try:
+        result = await pipeline.modify(
+            request.workflow,
+            request.prompt.strip(),
+            workflow_name=request.workflow_name,
+            options=options,
+            hints=request.issues,
+        )
+    except WorkflowInputError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": exc.code, "message": str(exc), "problems": exc.problems[:10]},
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 — same error shape as /generate
+        logger.exception("workflow modification failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"code": "MODIFICATION_FAILED", "message": str(exc)},
+        ) from exc
+
+    response = result.response
+    if options.get("strict") and response.status == "draft":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "STRICT_VALIDATION_FAILED",
+                "message": "Workflow did not validate and options.strict=true.",
+                "validation": response.validation.model_dump(),
+                "metadata": response.metadata.model_dump(),
+            },
+        )
     return response
 
 

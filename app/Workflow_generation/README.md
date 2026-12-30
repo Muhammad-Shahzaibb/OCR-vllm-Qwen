@@ -1,6 +1,7 @@
 # Workflow generation (v2)
 
 `POST /api/v1/workflows/generate`: natural language in, MUNTQ workflow JSON out.
+`POST /api/v1/workflows/modify`: an existing workflow plus an instruction in, the edited workflow out.
 Replace the old `app/Workflow_generation/` folder with this one. Do not merge them.
 
 ## Architecture
@@ -21,6 +22,41 @@ positions, joins, default settings and credential types.
 prompt, so there is nothing to look up with tools. Each extra agent hand-off is a
 place to lose requirements and adds latency on a server with two sequences.
 Tool calling would also depend on vLLM launch flags.
+
+## Modify an existing workflow
+
+    POST /api/v1/workflows/modify
+    {"workflow": {...}, "prompt": "Also email the summary to cfo@acme.com",
+     "issues": [...optional...], "workflow_name": "...optional...", "options": {"strict": false}}
+
+`workflow` is the JSON from `/generate` (or exported from the editor). `prompt` can be an edit ("remove the reply",
+"use Outlook instead of Gmail", "only email when the amount is above 1000") or simply "Fix the errors". `issues`
+takes strings, or the `validation.errors` objects from an earlier response; the server also validates the workflow
+itself and gives the model every error it finds.
+
+The response has the same `status`, `workflow`, `validation` and `metadata` as `/generate`, plus:
+- `applied`: `false` means the edit could not be made without breaking the workflow, so `workflow` is your
+  original, unchanged (the reason is in `metadata.notes`).
+- `changes`: `summary`, `added`, `removed`, `modified` (with the settings that changed), `connections_changed`
+  and `layout` (`unchanged`, `recomputed`, or `adjusted` when you had arranged the canvas yourself and only the
+  new nodes were placed).
+
+How it stays safe:
+1. The workflow is turned into the nested spec and compiled straight back. If that does not reproduce your graph
+   exactly it is refused (422 `UNSUPPORTED_WORKFLOW_SHAPE`), so an edit can never silently rewire something.
+2. The model edits the spec. Every node it leaves alone is copied verbatim from your JSON, including fields this
+   backend does not know about (selected credentials, UI state). A node it changes is patched, not rebuilt.
+3. Secret-looking settings (tokens, passwords, API keys, Authorization headers) are masked before the model sees
+   them and restored afterwards.
+4. Removing steps nobody asked to remove is detected and sent back for repair. The result must have no more errors
+   than the original or it is not applied.
+5. The workflow text is treated as data inside the prompt, never as instructions.
+
+Errors: 422 `INVALID_WORKFLOW` (not a usable workflow: bad keys, dangling edges, too big),
+422 `UNSUPPORTED_WORKFLOW_SHAPE` (several triggers, a loop, two connections out of one node, branches that
+stop sharing a Join with branches that continue), 422 `STRICT_VALIDATION_FAILED`, 500 `MODIFICATION_FAILED`
+(your workflow is untouched). Loose, unconnected nodes are allowed: the model is told about them and may attach them.
+Settings: `WORKFLOW_MODIFY_MAX_NODES` (80), `WORKFLOW_MODIFY_MAX_BYTES` (600000), `WORKFLOW_MODIFY_EXAMPLES` (3).
 
 ## Auto-fixes (no model call)
 Applied to the model's spec before compiling and reported as `auto-fix:` notes in `metadata.notes`:
@@ -65,6 +101,8 @@ Needs `fastapi`, `pydantic`, `pydantic-settings`, `openai`, `httpx`.
     python -m app.Workflow_generation.tools.evaluate --suite challenge  # 12 unseen prompts (tools/authored.py)
     python -m app.Workflow_generation.tools.evaluate --thinking always
     python -m app.Workflow_generation.tools.build_examples app/existing_workflows
+
+**Teaching modify:** add a (before, problems, instruction, summary, after) tuple to `tools/authored_modify.py`.
 
 **Teaching it:** add a manual JSON plus its prompt (or a pair in `tools/authored.py`), then run `build_examples`.
 For a workflow it gets wrong, this is the first thing to try.

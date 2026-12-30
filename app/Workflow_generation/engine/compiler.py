@@ -44,6 +44,8 @@ class Compiled:
     errors: list[Issue] = field(default_factory=list)
     warnings: list[Issue] = field(default_factory=list)
     unresolved: list[str] = field(default_factory=list)
+    #: node key -> the (normalised) spec step it was built from
+    steps: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def slug(text: str, fallback: str = "step") -> str:
@@ -58,9 +60,15 @@ def _as_list(value: Any) -> list:
 
 
 class Compiler:
-    def __init__(self, catalog: Catalog, *, request: str = ""):
+    def __init__(self, catalog: Catalog, *, request: str = "", preserve_ids: bool = False,
+                 lenient: bool = False, keep_single_joins: bool = False):
+        """``preserve_ids`` keeps step ids verbatim as node keys (editing an existing workflow);
+        ``lenient`` keeps nodes whose type is unavailable (reporting an error) so the graph stays whole."""
         self.catalog = catalog
         self.request = request
+        self.preserve_ids = preserve_ids
+        self.lenient = lenient
+        self.keep_single_joins = keep_single_joins
         #: With no request text (tests, tooling) literal values are left alone.
         self.guard_literals = bool(request)
 
@@ -130,10 +138,12 @@ class Compiler:
         used: set[str] = set()
         for step in self._walk(steps):
             raw = str(step.get("id") or step.get("name") or step.get("node") or "step")
-            key, n = slug(raw), 1
+            base = raw if self.preserve_ids and step.get("id") and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", raw) \
+                else slug(raw)
+            key, n = base, 1
             while key in used:
                 n += 1
-                key = f"{slug(raw)}-{n}"
+                key = f"{base}-{n}"
             if n > 1 and step.get("id"):
                 self._error("DUPLICATE_ID", f"Two steps use id '{raw}'. Step ids must be unique.")
             used.add(key)
@@ -156,19 +166,25 @@ class Compiler:
         node = self.catalog.get(node_type)
         if node is None:
             self._error("UNKNOWN_NODE", f"Step '{key}' uses node '{node_type}', which is not an available node. "
-                        "Use only node ids from the node reference.", key)
-            return None
-        if is_trigger and not node.get("isTrigger"):
+                        "Replace it with a node from the node reference.", key)
+            if not self.lenient:
+                return None
+            node = {"name": step.get("name") or node_type}  # keep the graph whole; the error stays
+        if self.catalog.get(node_type) is None:
+            pass
+        elif is_trigger and not node.get("isTrigger"):
             self._error("BAD_TRIGGER", f"'{node_type}' is not a trigger node.", key)
-        if not is_trigger and node.get("isTrigger"):
+        if self.catalog.get(node_type) is not None and not is_trigger and node.get("isTrigger"):
             self._error("EXTRA_TRIGGER", f"'{node_type}' is a trigger and cannot be used inside steps. "
                         "A workflow has exactly one trigger.", key)
-        config = self._config(node_type, step, key)
+        config = dict(step.get("config") or {}) if self.catalog.get(node_type) is None \
+            else self._config(node_type, step, key)
         if node_type.endswith(".get-email") and not step.get("note"):
             step["note"] = ("Fetches the full message. The mail trigger only provides sender, subject and "
                             "attachments, so steps that read the email text need this.")
         column = 1 + max((self.column[p[0]] for p in incoming), default=-1)
         self.column[key] = column
+        self.result.steps[key] = step
         self.nodes.append({
             "key": key,
             "nodeTypeId": node_type,
@@ -221,7 +237,7 @@ class Compiler:
                 self._error("BAD_STEP", "Every step must be an object.")
                 continue
             node_type = step.get("node")
-            if node_type == pf.JOIN and len(incoming) < 2:
+            if node_type == pf.JOIN and len(incoming) < 2 and not self.keep_single_joins:
                 continue  # nothing to merge: the join would be a no-op
             key = self._add_node(step, incoming, lane, y)
             if key is None:

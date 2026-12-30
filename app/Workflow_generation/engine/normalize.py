@@ -81,28 +81,34 @@ def _provider(node: str) -> str:
     return node.split(".")[0]
 
 
-def normalize(spec: dict, request: str, catalog: Catalog) -> tuple[dict, list[str]]:
-    """Return the corrected spec (edited in place) and a note for each change."""
+def normalize(spec: dict, request: str, catalog: Catalog,
+              protected: set[str] | frozenset[str] = frozenset()) -> tuple[dict, list[str]]:
+    """Return the corrected spec (edited in place) and a note for each change.
+
+    ``protected`` step ids belong to an existing workflow the person did not ask to change; the rules
+    never rewrite those steps' own settings.
+    """
     notes: list[str] = []
     trigger = spec.get("trigger")
     if not isinstance(trigger, dict) or not isinstance(spec.get("steps"), list):
         return spec, notes
     mail_trigger = trigger if trigger.get("node") in pf.MAIL_TRIGGERS else None
     if mail_trigger:
-        _drop_redundant_get_email(spec, mail_trigger, request, notes)
+        _drop_redundant_get_email(spec, mail_trigger, request, notes, protected)
         # a rule may rebuild spec["trigger"], so each one re-reads it
-        _hoist_filters(spec, spec["trigger"], catalog, notes)
+        _hoist_filters(spec, spec["trigger"], catalog, notes, protected)
         _add_missing_get_email(spec, spec["trigger"], notes)
-    _align_mail_app(spec, request, notes)
+    _align_mail_app(spec, request, notes, protected)
     return spec, notes
 
 
 # -- rules -----------------------------------------------------------------
-def _hoist_filters(spec: dict, trigger: dict, catalog: Catalog, notes: list[str]) -> None:
+def _hoist_filters(spec: dict, trigger: dict, catalog: Catalog, notes: list[str], protected=frozenset()) -> None:
     """If the first step only filters on subject/sender, that belongs in the trigger."""
     steps = spec["steps"]
     first = steps[0] if len(steps) == 1 and isinstance(steps[0], dict) else None
-    if not first or first.get("node") != "flow-control.if" or first.get("else") or \
+    if not first or first.get("id") in protected or trigger.get("id") in protected \
+            or first.get("node") != "flow-control.if" or first.get("else") or \
             str(first.get("match", "all")).lower() == "any":
         return
     wanted = {"Subject": "subject", "From": "sender"}
@@ -127,14 +133,15 @@ def _hoist_filters(spec: dict, trigger: dict, catalog: Catalog, notes: list[str]
     notes.append("moved the subject/sender filter into the trigger settings")
 
 
-def _drop_redundant_get_email(spec: dict, trigger: dict, request: str, notes: list[str]) -> None:
+def _drop_redundant_get_email(spec: dict, trigger: dict, request: str, notes: list[str], protected=frozenset()) -> None:
     if _FULL_MESSAGE.search(request.lower()):
         return  # the request asked for the full message explicitly
     provider = _provider(trigger["node"])
     tid = trigger.get("id")
     for steps in list(_lists(spec["steps"])):
         for step in list(steps):
-            if not (isinstance(step, dict) and step.get("node") == f"{provider}.get-email"):
+            if not (isinstance(step, dict) and step.get("node") == f"{provider}.get-email") \
+                    or step.get("id") in protected:
                 continue
             config = step.get("config") or {}
             if f"{tid}/" not in str(config.get("messageId", "")).replace(" ", ""):
@@ -181,7 +188,7 @@ def _convert(step: dict, target: str) -> None:
         step["config"]["messageId"] = config["messageId"]
 
 
-def _align_mail_app(spec: dict, request: str, notes: list[str]) -> None:
+def _align_mail_app(spec: dict, request: str, notes: list[str], protected=frozenset()) -> None:
     """Send and reply with the mail app the workflow reads from, or the one the request names."""
     steps = [s for lst in _lists(spec["steps"]) for s in lst if isinstance(s, dict)]
     mailbox = {_provider(s["node"]) for s in [spec["trigger"], *steps]
@@ -194,7 +201,8 @@ def _align_mail_app(spec: dict, request: str, notes: list[str]) -> None:
         target = next(iter(mailbox))
     for step in steps:
         node = str(step.get("node", ""))
-        if not node.endswith(("send-message", "reply-email")) or _provider(node) not in pf.APP_NAMES:
+        if not node.endswith(("send-message", "reply-email")) or _provider(node) not in pf.APP_NAMES \
+                or step.get("id") in protected:
             continue
         wanted = target
         if node.endswith("reply-email") and len(mailbox) == 1:
@@ -203,7 +211,8 @@ def _align_mail_app(spec: dict, request: str, notes: list[str]) -> None:
             _convert(step, wanted)
             notes.append(f"'{step.get('id')}' now uses {wanted}: the workflow's mail app")
     for step in steps:  # a get-email that looks up this trigger's message must use its app
-        if step.get("node", "").endswith(".get-email") and spec["trigger"].get("node") in pf.MAIL_TRIGGERS:
+        if step.get("node", "").endswith(".get-email") and spec["trigger"].get("node") in pf.MAIL_TRIGGERS \
+                and step.get("id") not in protected:
             tid, app = spec["trigger"].get("id"), _provider(spec["trigger"]["node"])
             if f"{tid}/" in str((step.get("config") or {}).get("messageId", "")) and _provider(step["node"]) != app:
                 step["node"] = f"{app}.get-email"

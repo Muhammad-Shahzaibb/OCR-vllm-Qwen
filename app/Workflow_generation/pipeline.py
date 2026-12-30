@@ -169,12 +169,21 @@ class WorkflowGenerationPipeline:
         logger.info("request=%s status=%s corrections=%s ms=%s", request_id, response.status, corrections, elapsed)
         return PipelineResult(response, {"spec": best.spec if best else None})
 
+    async def modify(self, workflow: Any, prompt: str, *, workflow_name: str | None = None,
+                     options: dict[str, Any] | None = None, hints: list[Any] | None = None,
+                     request_id: str | None = None):
+        """Edit an existing workflow. Raises engine.modify.WorkflowInputError for unusable input."""
+        from .modifier import run_modify
+
+        return await run_modify(self, workflow, prompt, workflow_name=workflow_name, options=options,
+                                hints=hints, request_id=request_id)
+
     async def _review(self, prompt: str, spec: dict, ask) -> list[str]:
         messages = [{"role": "system", "content": prompts.REVIEWER},
                     {"role": "user", "content": prompts.review_message(prompt, spec)}]
         try:
             verdict = parse_json_object(await ask(messages, repairing=False))
-        except (ValueError, LLMError) as exc:
+        except Exception as exc:  # noqa: BLE001 - the review is advisory, never fatal
             logger.info("review skipped: %s", exc)
             return []
         if verdict.get("ok") is True:
